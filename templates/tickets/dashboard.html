@@ -1,0 +1,237 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}ARK Chamados — Gestão de Chamados{% endblock %}
+
+{% block content %}
+<div class="min-h-screen flex flex-col">
+  <!-- Cabeçalho -->
+  <header class="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+    <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+      <div class="flex items-center gap-3">
+        <div class="h-10 w-10 overflow-hidden rounded-xl shadow-sm border border-slate-200 bg-[#0d1f4c] shrink-0">
+          <img
+            src="{% static 'img/logo-ark.jpg' %}"
+            alt="Logo ARK"
+            class="h-full w-full object-cover"
+          />
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-slate-900">ARK Chamados</h1>
+          <p class="text-xs text-slate-500">Gestão de Chamados & Auditoria</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+        <button
+          id="themeToggleBtn"
+          type="button"
+          title="Alternar tema claro/escuro"
+          aria-label="Alternar tema claro/escuro"
+          class="inline-flex items-center justify-center rounded-xl border border-slate-300 bg-white p-2 text-slate-600 hover:bg-slate-50 transition"
+        >
+          <svg id="sunIcon" class="hidden h-4 w-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <svg id="moonIcon" class="h-4 w-4 text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+          </svg>
+        </button>
+
+        {% if request.user.is_admin %}
+        <button
+          id="openUsersModalBtn"
+          type="button"
+          hx-get="{% url 'accounts:users_modal' %}"
+          hx-target="#usersModalContainer"
+          hx-swap="innerHTML"
+          class="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
+        >
+          <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+          </svg>
+          <span>Gerenciar Usuários</span>
+        </button>
+        {% endif %}
+
+        <button
+          id="openNewTicketBtn"
+          type="button"
+          hx-get="{% url 'tickets:new_ticket_modal' %}"
+          hx-target="#newTicketModalContainer"
+          hx-swap="innerHTML"
+          class="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 transition"
+        >
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          <span>Novo Chamado</span>
+        </button>
+
+        <div class="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5">
+          <div class="text-right">
+            <div class="text-xs font-semibold text-slate-800">{{ request.user.name }}</div>
+            <div class="text-[11px] font-medium text-slate-500">{{ request.user.role_label }}</div>
+          </div>
+          <form method="post" action="{% url 'accounts:logout' %}" class="inline">
+            {% csrf_token %}
+            <button
+              type="submit"
+              title="Sair do sistema"
+              class="rounded-lg p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition"
+            >
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+              </svg>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Conteúdo Principal -->
+  <main class="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+    <!-- Cards de Métricas -->
+    {% include "tickets/partials/kpis.html" %}
+
+    <!-- Barra de Pesquisa e Filtros -->
+    <section class="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+      <form
+        id="filtersForm"
+        hx-get="{% url 'tickets:ticket_list' %}"
+        hx-target="#ticketsListContainer"
+        hx-swap="innerHTML"
+        hx-trigger="change, filterReset, arkTicketsChanged from:body, input delay:250ms from:#searchInput"
+        class="space-y-3"
+      >
+        <input type="hidden" name="include_kpis" value="1" />
+        <div class="grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div class="relative md:col-span-6">
+            <svg class="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              id="searchInput"
+              name="q"
+              type="text"
+              value="{{ filter_state.q }}"
+              placeholder="Buscar por protocolo, Ticket Bdesk, código cliente, designador, contato, responsável ou assunto..."
+              class="w-full rounded-xl border border-slate-300 bg-slate-50/60 pl-10 pr-4 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-brand-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            />
+          </div>
+
+          <div class="md:col-span-3">
+            <select
+              id="statusFilter"
+              name="status"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            >
+              <option value="ALL" {% if filter_state.status == 'ALL' %}selected{% endif %}>Todos os status</option>
+              {% for val, label in statuses %}
+              <option value="{{ val }}" {% if filter_state.status == val %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="md:col-span-3">
+            <select
+              id="priorityFilter"
+              name="priority"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            >
+              <option value="ALL" {% if filter_state.priority == 'ALL' %}selected{% endif %}>Todas as prioridades</option>
+              {% for val, label in priorities %}
+              <option value="{{ val }}" {% if filter_state.priority == val %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 pt-2 border-t border-slate-100">
+          <div class="lg:col-span-3">
+            <label for="solverDeptFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Departamento Solucionador
+            </label>
+            <select
+              id="solverDeptFilter"
+              name="solver_department"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            >
+              <option value="ALL" {% if filter_state.solver_department == 'ALL' %}selected{% endif %}>Todos os departamentos</option>
+              {% for dept in departments %}
+              <option value="{{ dept.id }}" {% if filter_state.solver_department == dept.id|stringformat:'s' %}selected{% endif %}>{{ dept.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="lg:col-span-2">
+            <label for="classificationFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Classificação
+            </label>
+            <select
+              id="classificationFilter"
+              name="classification"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            >
+              <option value="ALL" {% if filter_state.classification == 'ALL' %}selected{% endif %}>Todas</option>
+              {% for val, label in classifications %}
+              <option value="{{ val }}" {% if filter_state.classification == val %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div class="lg:col-span-2">
+            <label for="assigneeFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Responsável
+            </label>
+            {% include "tickets/partials/assignee_filter_select.html" %}
+          </div>
+
+          <div class="lg:col-span-2">
+            <label for="bdeskFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Ticket Bdesk
+            </label>
+            {% include "tickets/partials/bdesk_filter_select.html" %}
+          </div>
+
+          <div class="lg:col-span-3 flex items-end gap-2">
+            <button
+              id="clearFiltersBtn"
+              type="button"
+              class="flex-1 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+            >
+              Limpar filtros
+            </button>
+            <button
+              id="openExportCsvBtn"
+              type="button"
+              hx-get="{% url 'tickets:export_csv_modal' %}"
+              hx-include="#filtersForm"
+              hx-target="#exportModalContainer"
+              hx-swap="innerHTML"
+              class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition"
+            >
+              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span>Exportar CSV</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- Fila de Chamados -->
+    <div id="ticketsListContainer">
+      {% include "tickets/partials/ticket_table.html" %}
+    </div>
+  </main>
+</div>
+
+<!-- Containers de Modais HTMX -->
+<div id="newTicketModalContainer"></div>
+<div id="detailModalContainer"></div>
+<div id="usersModalContainer"></div>
+<div id="exportModalContainer"></div>
+{% endblock %}

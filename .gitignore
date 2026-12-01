@@ -1,0 +1,23 @@
+# Ambiente Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Banco de dados e arquivos locais
+data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+.env
+staticfiles/
+
+# Ambiente Node (somente para recompilar assets estáticos)
+node_modules/
+
+# Protótipo, histórico de conversas originais e relatórios locais
+Ark chamados - Gerado pelo Gemini.html
+VEREDITO_ARK_CHAMADOS.md
+conversas/
+Conversas/

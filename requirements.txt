@@ -1,0 +1,5 @@
+Django>=5.1,<5.3
+django-htmx>=1.19
+Pillow>=11.0
+whitenoise>=6.8
+gunicorn>=23.0

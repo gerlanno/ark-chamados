@@ -1,0 +1,86 @@
+# ARK Chamados
+
+Sistema interno de gestão de chamados e auditoria construído com **Django 5 + HTMX + Tailwind CSS + SQLite (modo WAL)**.
+
+## Funcionalidades Principais
+
+- **Acesso fechado por e-mail e senha** com perfis **Administrador** e **Usuário Comum** (sem auto-cadastro; administradores criam e desativam contas mantendo o histórico íntegro).
+- **Protocolo concorrente único** no formato `DDMMAAAA-XXXXX`, gerado atomicamente no SQLite sem duplicidade mesmo com múltiplos atendentes simultâneos.
+- **Fila completa com KPIs e filtros combinados**: busca textual, status, prioridade, departamento solucionador, classificação, responsável (`Atribuídos a mim`, `Não atribuídos`, usuário) e Ticket Bdesk.
+- **Regras rígidas de atendimento e auditoria imutável**:
+  - Atribuição não altera o status automaticamente e exige confirmação.
+  - Apenas o responsável atribuído altera o status ou inclui anotações (com até 4 imagens via seleção, arrastar/soltar ou `Ctrl+V`).
+  - Apenas o responsável atribuído ou um Administrador pode **transferir** (desassociando o responsável atual) ou **encerrar** o chamado (exigindo Data de normalização e Classificação de encerramento vinculada ao departamento).
+  - Chamados encerrados ficam bloqueados permanentemente contra qualquer alteração.
+  - Nenhum chamado, anotação ou evento de auditoria pode ser excluído.
+- **Exportação CSV** respeitando os filtros ativos, com escolha personalizada de colunas e separador (`;` para Excel PT-BR ou `,`).
+
+---
+
+## Executando Localmente (Windows / PowerShell)
+
+```powershell
+# 1. Criar e ativar o ambiente virtual (caso ainda não exista)
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# 2. Instalar dependências
+pip install -r requirements.txt
+
+# 3. Aplicar migrações (cria os 14 departamentos e 129 classificações oficiais)
+python manage.py migrate
+
+# 4. Garantir o usuário administrador inicial (em DEBUG local, padrão: admin@ark.com / admin123)
+python manage.py ensure_admin
+
+# 5. Iniciar servidor de desenvolvimento na porta 8472
+python manage.py runserver 8472
+```
+
+Acesse `http://127.0.0.1:8472`.
+
+### Rodando os Testes Automatizados
+
+```powershell
+.\.venv\Scripts\python.exe manage.py test -v 2
+```
+
+### Recompilar Assets Locais (Tailwind CSS e HTMX)
+
+Os arquivos compilados `static/css/tailwind.css` e `static/js/htmx.min.js` já ficam versionados para que o build Docker no Coolify não dependa de Node.js. Se alterar classes Tailwind nos templates, recompile com:
+
+```powershell
+npm install
+npm run build:assets
+```
+
+### Backup Manual do SQLite
+
+```powershell
+.\.venv\Scripts\python.exe manage.py backup_sqlite
+```
+
+---
+
+## Deploy no Coolify
+
+1. Crie uma aplicação no Coolify apontando para este repositório com **Build Pack: Dockerfile** (porta exposta **`8472`**).
+2. **Mantenha apenas 1 réplica** do container (SQLite usa volume local persistente).
+3. Configure **Persistent Storage** no Coolify montando um volume em:
+   - Destination Path: `/app/data` (armazena `/app/data/db.sqlite3`, `/app/data/media/` e `/app/data/backups/`).
+4. Configure as variáveis de ambiente obrigatórias (`DJANGO_DEBUG=False`):
+   - `DJANGO_SECRET_KEY`: chave longa e aleatória (**obrigatória em produção, mín. 20 caracteres**)
+   - `DJANGO_DEBUG`: `False`
+   - `DJANGO_ALLOWED_HOSTS`: domínio público (ex.: `chamados.suaempresa.com.br`)
+   - `DJANGO_CSRF_TRUSTED_ORIGINS`: URL completa com HTTPS (ex.: `https://chamados.suaempresa.com.br`)
+   - `ARK_DATA_DIR`: `/app/data`
+   - `TIME_ZONE`: `America/Sao_Paulo`
+   - `PORT`: `8472`
+   - `ARK_ADMIN_EMAIL`: e-mail do administrador inicial
+   - `ARK_ADMIN_NAME`: nome do administrador inicial
+   - `ARK_ADMIN_PASSWORD`: senha forte inicial do administrador (**obrigatória na criação inicial em produção, mín. 8 caracteres**)
+5. Healthcheck configurado no `/healthz/` (porta **`8472`**).
+6. *(Opcional recomendado)* Crie uma **Scheduled Task** no Coolify executando diariamente:
+   ```sh
+   python manage.py backup_sqlite --keep 14
+   ```

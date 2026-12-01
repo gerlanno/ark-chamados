@@ -1,0 +1,24 @@
+services:
+  web:
+    build: .
+    ports:
+      - "8472:8472"
+    environment:
+      DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:-troque-para-uma-chave-local-com-mais-de-32-caracteres}"
+      DJANGO_DEBUG: "False"
+      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1"
+      DJANGO_CSRF_TRUSTED_ORIGINS: "http://localhost:8472,http://127.0.0.1:8472"
+      ARK_DATA_DIR: "/app/data"
+      TIME_ZONE: "America/Sao_Paulo"
+      ARK_ADMIN_EMAIL: "admin@ark.com"
+      ARK_ADMIN_NAME: "Administrador"
+      ARK_ADMIN_PASSWORD: "${ARK_ADMIN_PASSWORD:-troque-esta-senha-local}"
+      PORT: "8472"
+      GUNICORN_WORKERS: "2"
+      GUNICORN_THREADS: "4"
+    volumes:
+      - ark_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  ark_data:

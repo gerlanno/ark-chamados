@@ -1,0 +1,614 @@
+<div id="detailModal" class="fixed inset-0 z-40 flex items-center justify-center modal-backdrop p-4 overflow-y-auto">
+  <div class="w-full max-w-6xl max-h-[92vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-auto">
+
+    <!-- Cabeçalho do Modal (Protocolo e Status destacados com rótulos descritivos) -->
+    <div class="flex items-center justify-between gap-4 border-b border-slate-200 px-6 py-4 bg-white shrink-0">
+      <div class="flex flex-wrap items-center gap-3">
+        <div class="rounded-xl border border-brand-100 bg-brand-50 px-3.5 py-2">
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-brand-700">Número do Protocolo</span>
+          <span id="detailProtocol" class="mt-0.5 block font-mono text-base sm:text-lg font-bold text-brand-700">{{ ticket.protocol }}</span>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2">
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Status do Chamado</span>
+          <span
+            id="detailStatusBadge"
+            class="mt-1 inline-flex items-center rounded-full px-3.5 py-1 text-sm font-bold {% if ticket.status == 'Aberto' %}bg-sky-50 text-sky-700 border border-sky-200{% elif ticket.status == 'Em Andamento' %}bg-amber-50 text-amber-700 border border-amber-200{% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}"
+          >
+            {{ ticket.status }}{% if ticket.is_closed %} • Encerrado{% endif %}
+          </span>
+        </div>
+
+        {% if ticket.bdesk_ticket %}
+        <div class="rounded-xl border border-purple-200 bg-purple-50 px-3.5 py-2">
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-purple-700">Ticket Bdesk</span>
+          <span class="mt-0.5 block font-mono text-sm sm:text-base font-bold text-purple-700">{{ ticket.bdesk_ticket }}</span>
+        </div>
+        {% endif %}
+      </div>
+
+      <button
+        type="button"
+        data-close-modal="detailModalContainer"
+        class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"
+      >
+        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <!-- Corpo Dividido: Conteúdo Principal (Esquerda) + Sidebar de Ações (Direita) -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+
+      <!-- COLUNA ESQUERDA: DETALHES, ANOTAÇÕES E AUDITORIA -->
+      <div class="flex-1 overflow-y-auto custom-scroll p-6 space-y-6">
+        {% if ticket.is_closed %}
+        <div class="rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-xs font-medium text-slate-700">
+          Este chamado está <strong>Encerrado</strong>. Novas anotações, alterações de status, edição de Ticket Bdesk e transferências estão bloqueadas.
+        </div>
+        {% endif %}
+
+        {% if action_error %}
+        <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-medium text-rose-700">
+          {{ action_error }}
+        </div>
+        {% endif %}
+
+        <div>
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Assunto</span>
+          <h2 class="mt-0.5 text-xl font-bold text-slate-900">{{ ticket.subject }}</h2>
+          <span class="mt-3 block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Descrição</span>
+          <p class="mt-1 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm leading-relaxed text-slate-700 whitespace-pre-line">{{ ticket.description }}</p>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4 sm:grid-cols-3">
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Código Cliente</span>
+            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.client_code }}</span>
+          </div>
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Designador</span>
+            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.designator }}</span>
+          </div>
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Ticket Bdesk (Opcional)</span>
+            <form
+              id="detailBdeskForm"
+              hx-post="{% url 'tickets:ticket_bdesk' ticket.id %}"
+              hx-target="#detailModalContainer"
+              hx-swap="innerHTML"
+              hx-disabled-elt="find button[type='submit']"
+              class="mt-1 flex items-center gap-1.5"
+            >
+              {% csrf_token %}
+              <input type="hidden" name="active_tab" value="{{ active_tab }}" class="ark-active-tab-input" />
+              <input
+                id="detailBdeskInput"
+                name="bdesk_ticket"
+                type="text"
+                value="{{ ticket.bdesk_ticket }}"
+                data-saved-value="{{ ticket.bdesk_ticket }}"
+                placeholder="Não informado"
+                {% if not can_edit_bdesk %}disabled{% endif %}
+                class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-semibold text-slate-800 placeholder-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+              />
+              <button
+                type="submit"
+                id="saveBdeskBtn"
+                title="Salvar Ticket Bdesk"
+                class="hidden shrink-0 rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700 transition disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                Salvar
+              </button>
+            </form>
+            {% if bdesk_feedback %}
+            <p id="detailBdeskFeedback" class="mt-1 text-[11px] font-medium text-emerald-600">{{ bdesk_feedback }}</p>
+            {% endif %}
+            {% if related_bdesk_count > 0 %}
+            <p class="mt-1 text-[11px] text-slate-500">
+              Também vinculado a {{ related_bdesk_count }} outro(s) chamado(s).
+            </p>
+            {% endif %}
+          </div>
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">E-mail</span>
+            <span class="mt-0.5 block text-sm font-medium text-slate-800 break-all">{{ ticket.contact_email }}</span>
+          </div>
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Contato</span>
+            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.contact_info }}</span>
+          </div>
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Departamento Solucionador</span>
+            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.solver_department.name }}</span>
+          </div>
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Classificação</span>
+            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.classification }}</span>
+          </div>
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Responsável</span>
+            <span class="mt-0.5 block text-sm font-semibold {% if ticket.assignee %}text-slate-800{% else %}text-slate-400 italic{% endif %}">
+              {% if ticket.assignee %}{{ ticket.assignee.name }}{% else %}Não atribuído{% endif %}
+            </span>
+          </div>
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Prioridade</span>
+            <span class="mt-1 inline-block rounded-md px-2 py-0.5 text-xs font-semibold {% if ticket.priority == 'Alta' %}bg-rose-50 text-rose-700 border border-rose-200{% elif ticket.priority == 'Média' %}bg-amber-50 text-amber-700 border border-amber-200{% else %}bg-slate-100 text-slate-700 border border-slate-200{% endif %}">
+              {{ ticket.priority }}
+            </span>
+          </div>
+          <div>
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Abertura</span>
+            <span class="mt-0.5 block text-sm font-medium text-slate-700">{{ ticket.created_at|date:"d/m/Y H:i" }}</span>
+          </div>
+          <div class="sm:col-span-2">
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Aberto por</span>
+            <span class="mt-0.5 block text-sm font-semibold text-brand-700">{{ ticket.created_by.name }}</span>
+          </div>
+
+          {% if ticket.is_closed %}
+          <div class="sm:col-span-3 pt-2 border-t border-slate-200 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Data de normalização</span>
+              <span class="mt-0.5 block text-sm font-semibold text-slate-800">
+                {% if ticket.normalization_at %}{{ ticket.normalization_at|date:"d/m/Y H:i" }}{% else %}Não informada{% endif %}
+              </span>
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Classificação de encerramento</span>
+              <span class="mt-0.5 block text-sm font-semibold text-rose-700">
+                {% if ticket.closure_classification %}{{ ticket.closure_classification.name }}{% else %}Não informada{% endif %}
+              </span>
+            </div>
+          </div>
+          {% endif %}
+        </div>
+
+        <!-- Abas: Anotações vs Logs de Auditoria -->
+        <div class="space-y-4">
+          <div class="flex items-center gap-2 border-b border-slate-200">
+            <button
+              id="tabNotesBtn"
+              type="button"
+              role="tab"
+              aria-selected="{% if active_tab == 'notes' %}true{% else %}false{% endif %}"
+              class="inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition {% if active_tab == 'notes' %}border-brand-600 text-brand-700{% else %}border-transparent text-slate-500 hover:text-slate-800{% endif %}"
+            >
+              <span>Anotações</span>
+              <span id="notesCountBadge" class="rounded-full px-2 py-0.5 text-[11px] font-semibold {% if active_tab == 'notes' %}bg-brand-50 text-brand-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+                {{ notes_count }}
+              </span>
+            </button>
+
+            <button
+              id="tabLogsBtn"
+              type="button"
+              role="tab"
+              aria-selected="{% if active_tab == 'logs' %}true{% else %}false{% endif %}"
+              class="inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-bold uppercase tracking-wider transition {% if active_tab == 'logs' %}border-brand-600 text-brand-700{% else %}border-transparent text-slate-500 hover:text-slate-800{% endif %}"
+            >
+              <span>Logs de Auditoria</span>
+              <span id="logsCountBadge" class="rounded-full px-2 py-0.5 text-[11px] font-semibold {% if active_tab == 'logs' %}bg-brand-50 text-brand-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+                {{ logs_count }}
+              </span>
+            </button>
+          </div>
+
+          <!-- Painel 1: Somente Anotações -->
+          <div id="notesTabPanel" class="space-y-4 {% if active_tab != 'notes' %}hidden{% endif %}">
+            <form
+              id="addNoteForm"
+              hx-post="{% url 'tickets:ticket_note_create' ticket.id %}"
+              hx-encoding="multipart/form-data"
+              hx-target="#detailModalContainer"
+              hx-swap="innerHTML"
+              class="rounded-xl border border-slate-200 bg-white p-4 space-y-3 transition"
+            >
+              {% csrf_token %}
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="noteInput" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
+                  Registrar Nova Anotação
+                </label>
+                <span class="text-[11px] text-slate-400">Suporta texto, seleção, arrastar ou colar print (Ctrl+V)</span>
+              </div>
+
+              {% if ticket.is_closed %}
+              <div class="rounded-xl border border-slate-200 bg-slate-100 px-3.5 py-2.5 text-xs font-medium text-slate-700">
+                Este chamado já foi encerrado e não aceita novas anotações.
+              </div>
+              {% elif not is_assigned_to_me %}
+              <div class="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-800">
+                Apenas o responsável atribuído a este chamado pode incluir anotações. Use a opção <strong>Atribuir a mim</strong> na lateral direita para assumir o atendimento.
+              </div>
+              {% endif %}
+
+              {% if note_error %}
+              <div class="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+                {{ note_error }}
+              </div>
+              {% endif %}
+
+              <fieldset {% if not can_edit_work %}disabled{% endif %} class="space-y-3">
+                <textarea
+                  id="noteInput"
+                  name="note_text"
+                  rows="3"
+                  {% if not can_edit_work %}disabled{% endif %}
+                  placeholder="Descreva os procedimentos realizados, parecer técnico ou retorno ao contato..."
+                  class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+                ></textarea>
+
+                <div class="space-y-2.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <input
+                      id="noteImageInput"
+                      name="images"
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      class="hidden"
+                    />
+                    <button
+                      id="selectNoteImagesBtn"
+                      type="button"
+                      {% if not can_edit_work %}disabled{% endif %}
+                      class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition disabled:opacity-60 disabled:cursor-not-allowed"
+                    >
+                      <svg class="h-4 w-4 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                      </svg>
+                      <span>Anexar imagens</span>
+                    </button>
+                    <span id="noteAttachmentsCount" class="text-[11px] text-slate-400">Máx. {{ max_note_images }} imagens por anotação</span>
+                  </div>
+
+                  <p id="noteAttachmentError" class="hidden text-xs font-medium text-rose-600"></p>
+                  <div id="notePendingImagesGrid" class="hidden grid-cols-2 gap-2.5 sm:grid-cols-4"></div>
+                </div>
+
+                <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                  <span class="text-xs text-slate-500">
+                    Autor: <strong class="text-slate-800">{{ request.user.name }}</strong>
+                  </span>
+                  <button
+                    type="submit"
+                    class="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 transition disabled:opacity-60 disabled:cursor-not-allowed"
+                  >
+                    <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                    </svg>
+                    <span>Salvar Anotação</span>
+                  </button>
+                </div>
+              </fieldset>
+            </form>
+
+            <div class="space-y-2.5">
+              <div class="text-xs font-bold uppercase tracking-wider text-slate-500">Anotações Registradas</div>
+              {% if note_events %}
+                {% for ev in note_events %}
+                <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5">
+                  <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="flex items-center gap-2">
+                      <span class="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Anotação</span>
+                      <span class="font-semibold text-slate-800">{{ ev.actor_name }}</span>
+                    </div>
+                    <span class="text-[11px] text-slate-400">{{ ev.created_at|date:"d/m/Y H:i" }}</span>
+                  </div>
+                  {% if ev.message %}
+                  <p class="text-sm text-slate-700 whitespace-pre-line">{{ ev.message }}</p>
+                  {% endif %}
+                  {% if ev.attachments.all %}
+                  <div class="pt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {% for att in ev.attachments.all %}
+                    <button
+                      type="button"
+                      data-lightbox-src="{% url 'tickets:attachment_serve' att.id %}"
+                      data-lightbox-name="{{ att.original_name }}"
+                      class="note-attachment-thumb group relative overflow-hidden rounded-xl border border-slate-200 bg-white text-left focus:outline-none focus:ring-2 focus:ring-brand-500"
+                    >
+                      <img
+                        src="{% url 'tickets:attachment_serve' att.id %}"
+                        alt="{{ att.original_name }}"
+                        class="h-24 w-full object-cover group-hover:scale-105 transition duration-200"
+                      />
+                      <div class="truncate px-2 py-1 text-[10px] font-medium text-slate-500">
+                        {{ att.original_name }}
+                      </div>
+                    </button>
+                    {% endfor %}
+                  </div>
+                  {% endif %}
+                </div>
+                {% endfor %}
+              {% else %}
+              <p class="rounded-xl border border-dashed border-slate-200 bg-slate-50/50 p-4 text-xs text-slate-400 text-center">
+                Nenhuma anotação registrada neste chamado.
+              </p>
+              {% endif %}
+            </div>
+          </div>
+
+          <!-- Painel 2: Logs desde a abertura até alterações -->
+          <div id="logsTabPanel" class="space-y-2.5 {% if active_tab != 'logs' %}hidden{% endif %}">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Linha do Tempo Completa (Abertura & Alterações)
+              </span>
+              <span class="text-[11px] text-slate-400">Ordem cronológica</span>
+            </div>
+
+            {% for ev in all_events %}
+            <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5">
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2">
+                  <span class="rounded-md px-2 py-0.5 text-[11px] font-semibold {% if ev.event_type == 'created' %}bg-brand-50 text-brand-700{% elif ev.event_type == 'status' %}bg-amber-50 text-amber-700{% elif ev.event_type == 'transfer' or ev.event_type == 'bdesk' %}bg-purple-50 text-purple-700{% elif ev.event_type == 'closed' %}bg-rose-50 text-rose-700{% elif ev.event_type == 'assignment' %}bg-sky-50 text-sky-700{% elif ev.event_type == 'note' %}bg-emerald-50 text-emerald-700{% else %}bg-slate-100 text-slate-700{% endif %}">
+                    {{ ev.get_event_type_display }}
+                  </span>
+                  <span class="font-semibold text-slate-800">{{ ev.actor_name }}</span>
+                  {% if ev.attachments.all %}
+                  <span class="rounded-md bg-brand-50 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+                    {{ ev.attachments.count }} anexo(s)
+                  </span>
+                  {% endif %}
+                </div>
+                <span class="text-[11px] text-slate-400">{{ ev.created_at|date:"d/m/Y H:i" }}</span>
+              </div>
+              <p class="text-sm text-slate-700 whitespace-pre-line">
+                {% if ev.message %}{{ ev.message }}{% elif ev.attachments.all %}{{ ev.attachments.count }} imagem(ns) anexada(s) na anotação.{% endif %}
+              </p>
+            </div>
+            {% empty %}
+            <p class="text-xs text-slate-400">Nenhum log registrado ainda.</p>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <!-- SIDEBAR LATERAL DIREITA: AÇÕES DO CHAMADO -->
+      <aside class="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50/70 p-5 overflow-y-auto custom-scroll space-y-4">
+        <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+          Ações do Atendimento
+        </div>
+
+        <!-- 1. Card de Atribuição Rápida -->
+        <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs">
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-600">
+              Responsável pelo Atendimento
+            </div>
+            <p class="text-xs text-slate-500 mt-1">
+              {% if ticket.is_closed %}
+                Chamado encerrado — atribuição bloqueada.
+              {% elif is_assigned_to_me %}
+                Este chamado está atribuído a você ({{ request.user.name }}).
+              {% elif ticket.assignee %}
+                Atualmente com {{ ticket.assignee.name }}.
+              {% else %}
+                Nenhum responsável definido até o momento.
+              {% endif %}
+            </p>
+          </div>
+          <form
+            id="assignToMeForm"
+            hx-post="{% url 'tickets:ticket_assign' ticket.id %}"
+            hx-trigger="confirmedSubmit"
+            hx-target="#detailModalContainer"
+            hx-swap="innerHTML"
+            hx-disabled-elt="find button[type='submit']"
+            data-protocol="{{ ticket.protocol }}"
+            data-prev-assignee="{% if ticket.assignee %}{{ ticket.assignee.name }}{% else %}Não atribuído{% endif %}"
+            data-status="{{ ticket.status }}"
+            data-user-name="{{ request.user.name }}"
+            data-action-title="{% if ticket.assignee %}Confirmar assumir chamado{% else %}Confirmar atribuir a mim{% endif %}"
+          >
+            {% csrf_token %}
+            <input type="hidden" name="active_tab" value="{{ active_tab }}" class="ark-active-tab-input" />
+            <button
+              type="submit"
+              {% if ticket.is_closed or is_assigned_to_me %}disabled{% endif %}
+              class="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-brand-700 transition disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+              </svg>
+              <span>
+                {% if ticket.is_closed %}
+                  Atribuição bloqueada
+                {% elif is_assigned_to_me %}
+                  Atribuído a mim
+                {% elif ticket.assignee %}
+                  Assumir chamado
+                {% else %}
+                  Atribuir a mim
+                {% endif %}
+              </span>
+            </button>
+          </form>
+        </div>
+
+        <!-- 2. Card de Alterar Status -->
+        <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-2.5 shadow-2xs">
+          <div>
+            <label for="detailStatusSelect" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
+              Alterar Status do Atendimento
+            </label>
+            <span class="block text-[11px] text-slate-400 mt-0.5">Salva e audita automaticamente</span>
+          </div>
+          <form
+            id="detailStatusForm"
+            hx-post="{% url 'tickets:ticket_status' ticket.id %}"
+            hx-trigger="confirmedSubmit"
+            hx-target="#detailModalContainer"
+            hx-swap="innerHTML"
+          >
+            {% csrf_token %}
+            <input type="hidden" name="active_tab" value="{{ active_tab }}" class="ark-active-tab-input" />
+            <select
+              id="detailStatusSelect"
+              name="status"
+              data-current-status="{{ ticket.status }}"
+              data-protocol="{{ ticket.protocol }}"
+              {% if not can_edit_work %}disabled{% endif %}
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {% for val, label in statuses %}
+              <option value="{{ val }}" {% if ticket.status == val %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </form>
+          {% if ticket.is_closed %}
+          <p class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+            Chamado encerrado: o status não pode mais ser alterado.
+          </p>
+          {% elif not can_edit_work %}
+          <p class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+            Atribua o chamado a você para alterar o status.
+          </p>
+          {% endif %}
+        </div>
+
+        <!-- 3. Card de Transferência ou Encerramento (Exibido somente quando atribuído) -->
+        {% if ticket.assignee %}
+        <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-4 shadow-2xs">
+          {% if not ticket.is_closed and not can_transfer_or_close %}
+          <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+            Apenas o responsável atribuído ({{ ticket.assignee.name }}) ou um administrador pode transferir ou encerrar este chamado.
+          </div>
+          {% endif %}
+
+          <form
+            id="transferDeptForm"
+            hx-post="{% url 'tickets:ticket_transfer' ticket.id %}"
+            hx-trigger="confirmedSubmit"
+            hx-target="#detailModalContainer"
+            hx-swap="innerHTML"
+            hx-disabled-elt="find button[type='submit']"
+            data-protocol="{{ ticket.protocol }}"
+            data-current-dept="{{ ticket.solver_department.name }}"
+            data-assignee-name="{{ ticket.assignee.name }}"
+            class="space-y-3"
+          >
+            {% csrf_token %}
+            <input type="hidden" name="active_tab" value="{{ active_tab }}" class="ark-active-tab-input" />
+            <label for="transferDeptSelect" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
+              Transferir Departamento
+            </label>
+
+            <div class="space-y-2.5">
+              <select
+                id="transferDeptSelect"
+                name="target_department"
+                {% if not can_transfer_or_close %}disabled{% endif %}
+                class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <option value="">Selecione um departamento...</option>
+                {% for dept in transfer_departments %}
+                <option value="{{ dept.id }}">{{ dept.name }}</option>
+                {% endfor %}
+              </select>
+
+              <button
+                type="submit"
+                {% if not can_transfer_or_close %}disabled{% endif %}
+                class="w-full rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 transition disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                Transferir
+              </button>
+            </div>
+            <p id="transferDeptFeedback" class="{% if not transfer_error %}hidden {% endif %}text-xs font-medium text-rose-600">
+              {{ transfer_error }}
+            </p>
+          </form>
+
+          <form
+            id="closeTicketForm"
+            hx-post="{% url 'tickets:ticket_close' ticket.id %}"
+            hx-trigger="confirmedSubmit"
+            hx-target="#detailModalContainer"
+            hx-swap="innerHTML"
+            hx-disabled-elt="find button[type='submit']"
+            data-protocol="{{ ticket.protocol }}"
+            class="pt-3 border-t border-slate-100 space-y-3"
+          >
+            {% csrf_token %}
+            <input type="hidden" name="active_tab" value="{{ active_tab }}" class="ark-active-tab-input" />
+            <div>
+              <div class="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Encerrar Chamado
+              </div>
+              <p class="text-[11px] text-slate-500 mt-0.5">
+                Encerra o atendimento permanentemente e bloqueia novas alterações.
+              </p>
+            </div>
+
+            <div>
+              <label for="normalizationDateInput" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                Data de normalização *
+              </label>
+              <input
+                id="normalizationDateInput"
+                name="normalization_at"
+                type="datetime-local"
+                value="{% if ticket.is_closed and ticket.normalization_at %}{{ ticket.normalization_at|date:'Y-m-d\\TH:i' }}{% endif %}"
+                {% if not can_transfer_or_close %}disabled{% endif %}
+                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+              />
+            </div>
+
+            <div>
+              <label for="closureClassificationSelect" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+                Classificação de encerramento *
+              </label>
+              <select
+                id="closureClassificationSelect"
+                name="closure_classification"
+                {% if not can_transfer_or_close %}disabled{% endif %}
+                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                <option value="">Selecione a classificação...</option>
+                {% for cc in closure_classifications %}
+                <option value="{{ cc.id }}" {% if ticket.is_closed and ticket.closure_classification_id == cc.id %}selected{% endif %}>
+                  {{ cc.name }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <p id="closeTicketFeedback" class="{% if not close_error %}hidden {% endif %}text-xs font-medium text-rose-600">
+              {{ close_error }}
+            </p>
+
+            <button
+              type="submit"
+              {% if not can_transfer_or_close %}disabled{% endif %}
+              class="w-full rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {% if ticket.is_closed %}Chamado Encerrado{% else %}Encerrar Chamado{% endif %}
+            </button>
+          </form>
+        </div>
+        {% endif %}
+      </aside>
+    </div>
+
+    <!-- Rodapé do Modal -->
+    <div class="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-6 py-3.5 shrink-0">
+      <span class="inline-flex items-center gap-1.5 text-xs text-slate-500">
+        <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+        </svg>
+        <span>Registros auditados não podem ser excluídos</span>
+      </span>
+      <button
+        type="button"
+        data-close-modal="detailModalContainer"
+        class="rounded-xl border border-slate-300 bg-white px-4 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-100 transition"
+      >
+        Fechar
+      </button>
+    </div>
+  </div>
+</div>

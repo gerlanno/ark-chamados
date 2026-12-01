@@ -1,0 +1,621 @@
+(function () {
+  const THEME_KEY = 'ARK_theme_v1';
+  const MAX_NOTE_IMAGES = 4;
+
+  let pendingConfirmFn = null;
+  let pendingCancelFn = null;
+  let notePendingFiles = [];
+
+  function syncThemeUI() {
+    const toggleBtn = document.getElementById('themeToggleBtn');
+    const sunIcon = document.getElementById('sunIcon');
+    const moonIcon = document.getElementById('moonIcon');
+    if (!toggleBtn || !sunIcon || !moonIcon) return;
+
+    const isDark = document.documentElement.classList.contains('dark');
+    sunIcon.classList.toggle('hidden', !isDark);
+    moonIcon.classList.toggle('hidden', isDark);
+    toggleBtn.title = isDark ? 'Mudar para modo claro' : 'Mudar para modo escuro';
+  }
+
+  function initThemeToggle() {
+    const toggleBtn = document.getElementById('themeToggleBtn');
+    if (toggleBtn && !toggleBtn.dataset.arkBound) {
+      toggleBtn.dataset.arkBound = '1';
+      toggleBtn.addEventListener('click', () => {
+        const isDark = document.documentElement.classList.toggle('dark');
+        try {
+          localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light');
+        } catch (e) {}
+        syncThemeUI();
+      });
+    }
+    syncThemeUI();
+  }
+
+  function openConfirmModal({ title, message, onConfirm, onCancel }) {
+    const modal = document.getElementById('confirmModal');
+    const titleEl = document.getElementById('confirmModalTitle');
+    const msgEl = document.getElementById('confirmModalMessage');
+    if (!modal || !titleEl || !msgEl) return;
+
+    titleEl.textContent = title || 'Confirmar ação';
+    msgEl.textContent = message || 'Deseja realmente prosseguir com esta alteração?';
+    pendingConfirmFn = typeof onConfirm === 'function' ? onConfirm : null;
+    pendingCancelFn = typeof onCancel === 'function' ? onCancel : null;
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function closeConfirmModal(runCancel) {
+    const modal = document.getElementById('confirmModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+
+    const cancelFn = pendingCancelFn;
+    pendingConfirmFn = null;
+    pendingCancelFn = null;
+    if (runCancel && typeof cancelFn === 'function') {
+      cancelFn();
+    }
+  }
+
+  function openImageLightbox(src, name) {
+    const modal = document.getElementById('imageLightboxModal');
+    const imgEl = document.getElementById('lightboxImageEl');
+    const nameEl = document.getElementById('lightboxImageName');
+    if (!modal || !imgEl || !nameEl || !src) return;
+
+    imgEl.src = src;
+    nameEl.textContent = name || 'Imagem anexada';
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+  }
+
+  function closeImageLightbox() {
+    const modal = document.getElementById('imageLightboxModal');
+    const imgEl = document.getElementById('lightboxImageEl');
+    if (!modal || !imgEl) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    imgEl.src = '';
+  }
+
+  function closeModalContainer(containerId) {
+    const el = document.getElementById(containerId);
+    if (el) {
+      el.innerHTML = '';
+    }
+  }
+
+  function initStaticModals() {
+    const confirmModal = document.getElementById('confirmModal');
+    const cancelConfirmBtn = document.getElementById('cancelConfirmBtn');
+    const proceedConfirmBtn = document.getElementById('proceedConfirmBtn');
+    const lightboxModal = document.getElementById('imageLightboxModal');
+    const closeLightboxBtn = document.getElementById('closeLightboxBtn');
+
+    if (cancelConfirmBtn && !cancelConfirmBtn.dataset.arkBound) {
+      cancelConfirmBtn.dataset.arkBound = '1';
+      cancelConfirmBtn.addEventListener('click', () => closeConfirmModal(true));
+    }
+    if (confirmModal && !confirmModal.dataset.arkBound) {
+      confirmModal.dataset.arkBound = '1';
+      confirmModal.addEventListener('click', (e) => {
+        if (e.target === confirmModal) closeConfirmModal(true);
+      });
+    }
+    if (proceedConfirmBtn && !proceedConfirmBtn.dataset.arkBound) {
+      proceedConfirmBtn.dataset.arkBound = '1';
+      proceedConfirmBtn.addEventListener('click', () => {
+        const fn = pendingConfirmFn;
+        closeConfirmModal(false);
+        if (typeof fn === 'function') fn();
+      });
+    }
+
+    if (closeLightboxBtn && !closeLightboxBtn.dataset.arkBound) {
+      closeLightboxBtn.dataset.arkBound = '1';
+      closeLightboxBtn.addEventListener('click', closeImageLightbox);
+    }
+    if (lightboxModal && !lightboxModal.dataset.arkBound) {
+      lightboxModal.dataset.arkBound = '1';
+      lightboxModal.addEventListener('click', (e) => {
+        if (e.target === lightboxModal) closeImageLightbox();
+      });
+    }
+  }
+
+  function setDetailTab(tabName) {
+    const tabNotesBtn = document.getElementById('tabNotesBtn');
+    const tabLogsBtn = document.getElementById('tabLogsBtn');
+    const notesTabPanel = document.getElementById('notesTabPanel');
+    const logsTabPanel = document.getElementById('logsTabPanel');
+    const notesCountBadge = document.getElementById('notesCountBadge');
+    const logsCountBadge = document.getElementById('logsCountBadge');
+    if (!tabNotesBtn || !tabLogsBtn || !notesTabPanel || !logsTabPanel) return;
+
+    const isNotes = tabName !== 'logs';
+    const activeTabVal = isNotes ? 'notes' : 'logs';
+
+    document.querySelectorAll('.ark-active-tab-input').forEach((input) => {
+      input.value = activeTabVal;
+    });
+
+    notesTabPanel.classList.toggle('hidden', !isNotes);
+    logsTabPanel.classList.toggle('hidden', isNotes);
+    tabNotesBtn.setAttribute('aria-selected', String(isNotes));
+    tabLogsBtn.setAttribute('aria-selected', String(!isNotes));
+
+    const activeBtnClass =
+      'inline-flex items-center gap-2 border-b-2 border-brand-600 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-brand-700 transition';
+    const inactiveBtnClass =
+      'inline-flex items-center gap-2 border-b-2 border-transparent px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-500 hover:text-slate-800 transition';
+    const activeBadgeClass =
+      'rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-semibold text-brand-700';
+    const inactiveBadgeClass =
+      'rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600';
+
+    tabNotesBtn.className = isNotes ? activeBtnClass : inactiveBtnClass;
+    if (notesCountBadge) notesCountBadge.className = isNotes ? activeBadgeClass : inactiveBadgeClass;
+
+    tabLogsBtn.className = isNotes ? inactiveBtnClass : activeBtnClass;
+    if (logsCountBadge) logsCountBadge.className = isNotes ? inactiveBadgeClass : activeBadgeClass;
+  }
+
+  function syncNoteFileInput() {
+    const fileInput = document.getElementById('noteImageInput');
+    if (!fileInput) return;
+    const dt = new DataTransfer();
+    notePendingFiles.forEach((f) => dt.items.add(f));
+    fileInput.files = dt.files;
+  }
+
+  function showNoteError(msg) {
+    const errEl = document.getElementById('noteAttachmentError');
+    if (!errEl) return;
+    if (!msg) {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+      return;
+    }
+    errEl.textContent = msg;
+    errEl.classList.remove('hidden');
+  }
+
+  function renderNotePendingImages() {
+    const grid = document.getElementById('notePendingImagesGrid');
+    const countLabel = document.getElementById('noteAttachmentsCount');
+    if (!grid || !countLabel) return;
+
+    if (notePendingFiles.length === 0) {
+      grid.classList.add('hidden');
+      grid.classList.remove('grid');
+      grid.innerHTML = '';
+      countLabel.textContent = `Máx. ${MAX_NOTE_IMAGES} imagens por anotação`;
+      return;
+    }
+
+    countLabel.textContent = `${notePendingFiles.length} de ${MAX_NOTE_IMAGES} imagem(ns) anexada(s)`;
+    grid.classList.remove('hidden');
+    grid.classList.add('grid');
+    grid.innerHTML = '';
+
+    notePendingFiles.forEach((file, idx) => {
+      const url = URL.createObjectURL(file);
+      const card = document.createElement('div');
+      card.className = 'group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50';
+
+      const img = document.createElement('img');
+      img.src = url;
+      img.alt = file.name || 'Imagem';
+      img.className = 'h-24 w-full object-cover cursor-zoom-in';
+      img.addEventListener('click', () => openImageLightbox(url, file.name));
+
+      const rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.title = 'Remover imagem';
+      rmBtn.className =
+        'absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/75 text-white hover:bg-rose-600 transition';
+      rmBtn.innerHTML =
+        '<svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>';
+      rmBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        notePendingFiles.splice(idx, 1);
+        syncNoteFileInput();
+        showNoteError('');
+        renderNotePendingImages();
+      });
+
+      const caption = document.createElement('div');
+      caption.className = 'truncate px-2 py-1 text-[10px] font-medium text-slate-500';
+      caption.textContent = file.name || 'imagem.png';
+
+      card.appendChild(img);
+      card.appendChild(rmBtn);
+      card.appendChild(caption);
+      grid.appendChild(card);
+    });
+  }
+
+  function addIncomingNoteFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith('image/'));
+    if (files.length === 0) {
+      showNoteError('Selecione apenas arquivos de imagem (PNG, JPG, WEBP, GIF).');
+      return;
+    }
+
+    const availableSlots = MAX_NOTE_IMAGES - notePendingFiles.length;
+    if (availableSlots <= 0) {
+      showNoteError(`Limite de ${MAX_NOTE_IMAGES} imagens por anotação atingido.`);
+      return;
+    }
+
+    showNoteError('');
+    const slice = files.slice(0, availableSlots);
+    if (files.length > availableSlots) {
+      showNoteError(
+        `Apenas ${availableSlots} imagem(ns) adicional(is) foram incluídas (limite de ${MAX_NOTE_IMAGES}).`
+      );
+    }
+
+    slice.forEach((f) => notePendingFiles.push(f));
+    syncNoteFileInput();
+    renderNotePendingImages();
+  }
+
+  function syncBdeskButtonState() {
+    const bdeskInput = document.getElementById('detailBdeskInput');
+    const bdeskSaveBtn = document.getElementById('saveBdeskBtn');
+    const bdeskFeedback = document.getElementById('detailBdeskFeedback');
+    if (!bdeskInput || !bdeskSaveBtn) return;
+
+    const savedVal = (bdeskInput.dataset.savedValue || '').trim();
+    const currentVal = bdeskInput.value.trim();
+    const changed = currentVal !== savedVal;
+    bdeskSaveBtn.classList.toggle('hidden', !changed);
+    if (changed && bdeskFeedback) {
+      bdeskFeedback.classList.add('hidden');
+    }
+  }
+
+  function initGlobalEvents() {
+    // Cliques globais (delegados para suportar trocas HTMX sem perda de bindings)
+    document.addEventListener('click', (e) => {
+      if (e.target.closest('#tabNotesBtn')) {
+        setDetailTab('notes');
+        return;
+      }
+      if (e.target.closest('#tabLogsBtn')) {
+        setDetailTab('logs');
+        return;
+      }
+
+      const selectImagesBtn = e.target.closest('#selectNoteImagesBtn');
+      if (selectImagesBtn) {
+        if (selectImagesBtn.disabled) return;
+        const noteImageInput = document.getElementById('noteImageInput');
+        if (noteImageInput) noteImageInput.click();
+        return;
+      }
+
+      const thumbBtn = e.target.closest('.note-attachment-thumb');
+      if (thumbBtn) {
+        openImageLightbox(
+          thumbBtn.getAttribute('data-lightbox-src'),
+          thumbBtn.getAttribute('data-lightbox-name')
+        );
+        return;
+      }
+
+      const closeTarget = e.target.closest('[data-close-modal]');
+      if (closeTarget) {
+        closeModalContainer(closeTarget.getAttribute('data-close-modal'));
+        return;
+      }
+
+      if (e.target.id === 'detailModal') {
+        closeModalContainer('detailModalContainer');
+        return;
+      } else if (e.target.id === 'newTicketModal') {
+        closeModalContainer('newTicketModalContainer');
+        return;
+      } else if (e.target.id === 'usersModal') {
+        closeModalContainer('usersModalContainer');
+        return;
+      } else if (e.target.id === 'exportCsvModal') {
+        closeModalContainer('exportModalContainer');
+        return;
+      }
+
+      const kpiBtn = e.target.closest('.kpi-card[data-filter-status]');
+      if (kpiBtn) {
+        const statusSelect = document.getElementById('statusFilter');
+        if (statusSelect) {
+          statusSelect.value = kpiBtn.getAttribute('data-filter-status') || 'ALL';
+        }
+        return;
+      }
+
+      if (e.target.closest('#clearFiltersBtn')) {
+        const form = document.getElementById('filtersForm');
+        if (!form) return;
+        const q = document.getElementById('searchInput');
+        if (q) q.value = '';
+        [
+          'statusFilter',
+          'priorityFilter',
+          'solverDeptFilter',
+          'classificationFilter',
+          'assigneeFilter',
+          'bdeskFilter',
+        ].forEach((id) => {
+          const sel = document.getElementById(id);
+          if (sel) sel.value = 'ALL';
+        });
+        htmx.trigger(form, 'filterReset');
+        return;
+      }
+
+      if (e.target.id === 'csvSelectAllBtn') {
+        document.querySelectorAll('.csv-col-checkbox').forEach((cb) => (cb.checked = true));
+      } else if (e.target.id === 'csvSelectNoneBtn') {
+        document.querySelectorAll('.csv-col-checkbox').forEach((cb) => (cb.checked = false));
+      } else if (e.target.id === 'csvSelectDefaultBtn') {
+        document.querySelectorAll('.csv-col-checkbox').forEach((cb) => {
+          cb.checked = cb.dataset.default === '1';
+        });
+      }
+    });
+
+    // Input dinâmico no campo Ticket Bdesk
+    document.addEventListener('input', (e) => {
+      if (e.target && e.target.id === 'detailBdeskInput') {
+        syncBdeskButtonState();
+      }
+    });
+
+    // Changes delegados: Alterar Status e Seleção de Imagens
+    document.addEventListener('change', (e) => {
+      const target = e.target;
+      if (!target) return;
+
+      if (target.id === 'noteImageInput') {
+        if (target.files && target.files.length > 0) {
+          addIncomingNoteFiles(target.files);
+        }
+        return;
+      }
+
+      if (target.id === 'detailStatusSelect') {
+        const statusForm = document.getElementById('detailStatusForm');
+        if (!statusForm) return;
+        const oldStatus = target.dataset.currentStatus || '';
+        const newStatus = target.value;
+        const protocol = target.dataset.protocol || '';
+        if (oldStatus === newStatus) return;
+
+        openConfirmModal({
+          title: 'Confirmar alteração de status',
+          message: `Deseja alterar o status do chamado ${protocol} de "${oldStatus}" para "${newStatus}"?`,
+          onConfirm: () => {
+            htmx.trigger(statusForm, 'confirmedSubmit');
+          },
+          onCancel: () => {
+            target.value = oldStatus;
+          },
+        });
+      }
+    });
+
+    // Interceptação de submits em fase de captura (antes do listener do HTMX nos forms)
+    document.addEventListener(
+      'submit',
+      (e) => {
+        const form = e.target;
+        if (!form || !form.id) return;
+
+        if (form.id === 'assignToMeForm') {
+          e.preventDefault();
+          e.stopPropagation();
+          const protocol = form.dataset.protocol || '';
+          const prevAssignee = form.dataset.prevAssignee || 'Não atribuído';
+          const status = form.dataset.status || '';
+          const userName = form.dataset.userName || '';
+          const actionTitle = form.dataset.actionTitle || 'Confirmar atribuição';
+
+          openConfirmModal({
+            title: actionTitle,
+            message: `Deseja atribuir o chamado ${protocol} para ${userName} (responsável atual: ${prevAssignee})? O status atual (${status}) será mantido.`,
+            onConfirm: () => {
+              htmx.trigger(form, 'confirmedSubmit');
+            },
+          });
+          return;
+        }
+
+        if (form.id === 'transferDeptForm') {
+          e.preventDefault();
+          e.stopPropagation();
+
+          const deptSelect = document.getElementById('transferDeptSelect');
+          const feedbackEl = document.getElementById('transferDeptFeedback');
+          const targetOption = deptSelect ? deptSelect.options[deptSelect.selectedIndex] : null;
+          const targetId = deptSelect ? deptSelect.value.trim() : '';
+          const targetName = targetOption ? targetOption.textContent.trim() : '';
+          const oldDept = form.dataset.currentDept || '';
+          const assigneeName = form.dataset.assigneeName || '';
+          const protocol = form.dataset.protocol || '';
+
+          if (!targetId) {
+            if (feedbackEl) {
+              feedbackEl.textContent = 'Selecione um departamento de destino.';
+              feedbackEl.classList.remove('hidden');
+            }
+            return;
+          }
+          if (feedbackEl) feedbackEl.classList.add('hidden');
+
+          openConfirmModal({
+            title: 'Confirmar transferência de departamento',
+            message: `Deseja transferir o chamado ${protocol} de "${oldDept}" para "${targetName}"? O responsável "${assigneeName}" será desassociado.`,
+            onConfirm: () => {
+              htmx.trigger(form, 'confirmedSubmit');
+            },
+          });
+          return;
+        }
+
+        if (form.id === 'closeTicketForm') {
+          e.preventDefault();
+          e.stopPropagation();
+
+          const normInput = document.getElementById('normalizationDateInput');
+          const classSelect = document.getElementById('closureClassificationSelect');
+          const feedbackEl = document.getElementById('closeTicketFeedback');
+          const protocol = form.dataset.protocol || '';
+
+          const normVal = normInput ? normInput.value.trim() : '';
+          const classVal = classSelect ? classSelect.value.trim() : '';
+          const className =
+            classSelect && classSelect.selectedIndex >= 0
+              ? classSelect.options[classSelect.selectedIndex].textContent.trim()
+              : '';
+
+          if (!normVal) {
+            if (feedbackEl) {
+              feedbackEl.textContent = 'Informe a Data de normalização antes de encerrar o chamado.';
+              feedbackEl.classList.remove('hidden');
+            }
+            if (normInput) normInput.focus();
+            return;
+          }
+
+          if (!classVal) {
+            if (feedbackEl) {
+              feedbackEl.textContent = 'Selecione a Classificação de encerramento antes de encerrar o chamado.';
+              feedbackEl.classList.remove('hidden');
+            }
+            if (classSelect) classSelect.focus();
+            return;
+          }
+
+          if (feedbackEl) feedbackEl.classList.add('hidden');
+
+          const [dPart, tPart] = normVal.split('T');
+          const [yyyy, mm, dd] = (dPart || '').split('-');
+          const formattedNorm = yyyy && mm && dd ? `${dd}/${mm}/${yyyy} ${tPart || ''}`.trim() : normVal;
+
+          openConfirmModal({
+            title: 'Confirmar encerramento do chamado',
+            message: `Deseja encerrar o chamado ${protocol} com Data de normalização "${formattedNorm}" e Classificação "${className}"? Após encerrado, o chamado não poderá mais receber novas anotações, alterar status, inserir/alterar Ticket Bdesk ou ser transferido.`,
+            onConfirm: () => {
+              htmx.trigger(form, 'confirmedSubmit');
+            },
+          });
+          return;
+        }
+
+        if (form.id === 'addNoteForm') {
+          const noteInput = document.getElementById('noteInput');
+          const textVal = noteInput ? noteInput.value.trim() : '';
+          if (!textVal && notePendingFiles.length === 0) {
+            e.preventDefault();
+            e.stopPropagation();
+            showNoteError('Escreva uma anotação ou anexe pelo menos uma imagem antes de salvar.');
+          }
+        }
+      },
+      true
+    );
+
+    // Colar print (Ctrl+V) e Drag & Drop nas anotações
+    document.addEventListener('paste', (e) => {
+      if (!e.target || e.target.id !== 'noteInput' || e.target.disabled) return;
+      const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
+      const imageFiles = items
+        .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+        .map((item) => item.getAsFile())
+        .filter(Boolean);
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        addIncomingNoteFiles(imageFiles);
+      }
+    });
+
+    document.addEventListener('dragover', (e) => {
+      const noteForm = e.target && e.target.closest ? e.target.closest('#addNoteForm') : null;
+      if (!noteForm) return;
+      const noteInput = document.getElementById('noteInput');
+      if (noteInput && noteInput.disabled) return;
+      e.preventDefault();
+      noteForm.classList.add('ring-2', 'ring-brand-500');
+    });
+
+    document.addEventListener('dragleave', (e) => {
+      const noteForm = e.target && e.target.closest ? e.target.closest('#addNoteForm') : null;
+      if (!noteForm) return;
+      noteForm.classList.remove('ring-2', 'ring-brand-500');
+    });
+
+    document.addEventListener('drop', (e) => {
+      const noteForm = e.target && e.target.closest ? e.target.closest('#addNoteForm') : null;
+      if (!noteForm) return;
+      noteForm.classList.remove('ring-2', 'ring-brand-500');
+      const noteInput = document.getElementById('noteInput');
+      if (noteInput && noteInput.disabled) return;
+      e.preventDefault();
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        addIncomingNoteFiles(e.dataTransfer.files);
+      }
+    });
+
+    // Tecla ESC em pilha
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+
+      const lightbox = document.getElementById('imageLightboxModal');
+      if (lightbox && !lightbox.classList.contains('hidden')) {
+        closeImageLightbox();
+        return;
+      }
+
+      const confirmModal = document.getElementById('confirmModal');
+      if (confirmModal && !confirmModal.classList.contains('hidden')) {
+        closeConfirmModal(true);
+        return;
+      }
+
+      closeModalContainer('exportModalContainer');
+      closeModalContainer('usersModalContainer');
+      closeModalContainer('newTicketModalContainer');
+      closeModalContainer('detailModalContainer');
+    });
+
+    document.body.addEventListener('closeNewTicketModal', () => {
+      closeModalContainer('newTicketModalContainer');
+    });
+
+    document.body.addEventListener('htmx:afterSettle', (e) => {
+      const target = e.detail && e.detail.target;
+      if (target && target.id === 'detailModalContainer') {
+        notePendingFiles = [];
+        syncBdeskButtonState();
+      }
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    initThemeToggle();
+    initStaticModals();
+    initGlobalEvents();
+  });
+
+  window.arkUI = {
+    openImageLightbox,
+    closeImageLightbox,
+    setDetailTab,
+  };
+})();

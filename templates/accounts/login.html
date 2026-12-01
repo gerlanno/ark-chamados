@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% load static %}
+
+{% block title %}ARK Chamados — Acesso ao Sistema{% endblock %}
+
+{% block content %}
+<div class="min-h-screen flex items-center justify-center bg-slate-900 p-4">
+  <div class="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+    <div class="px-8 pt-8 pb-6 text-center border-b border-slate-100">
+      <div class="mx-auto mb-3 h-16 w-16 overflow-hidden rounded-2xl shadow-md border border-slate-200 bg-[#0d1f4c]">
+        <img
+          src="{% static 'img/logo-ark.jpg' %}"
+          alt="Logo ARK"
+          class="h-full w-full object-cover"
+        />
+      </div>
+      <h1 class="text-2xl font-bold tracking-tight text-slate-900">ARK Chamados</h1>
+      <p class="mt-1 text-sm text-slate-500">Acesso restrito a colaboradores autorizados</p>
+    </div>
+
+    <form method="post" action="{% url 'accounts:login' %}" class="p-8 space-y-5">
+      {% csrf_token %}
+      {% if next %}
+      <input type="hidden" name="next" value="{{ next }}" />
+      {% endif %}
+
+      {% if form.non_field_errors %}
+      <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+        {% for error in form.non_field_errors %}
+          <p>{{ error }}</p>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div>
+        <label for="loginEmail" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+          E-mail de acesso
+        </label>
+        <input
+          id="loginEmail"
+          name="email"
+          type="email"
+          required
+          autofocus
+          value="{{ form.email.value|default:'' }}"
+          placeholder="admin@ark.com"
+          class="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+        />
+      </div>
+
+      <div>
+        <label for="loginPassword" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
+          Senha
+        </label>
+        <div class="relative">
+          <input
+            id="loginPassword"
+            name="password"
+            type="password"
+            required
+            placeholder="••••••••"
+            class="w-full rounded-xl border border-slate-300 pl-3.5 pr-10 py-2.5 text-sm text-slate-900 placeholder-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+          />
+          <button
+            type="button"
+            id="togglePasswordBtn"
+            title="Mostrar ou ocultar senha"
+            class="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600"
+          >
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <button
+        type="submit"
+        class="w-full rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 focus:outline-none focus:ring-2 focus:ring-brand-600/30 transition"
+      >
+        Entrar no Sistema
+      </button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const toggleBtn = document.getElementById('togglePasswordBtn');
+    const pwdInput = document.getElementById('loginPassword');
+    if (toggleBtn && pwdInput) {
+      toggleBtn.addEventListener('click', () => {
+        pwdInput.type = pwdInput.type === 'password' ? 'text' : 'password';
+      });
+    }
+  })();
+</script>
+{% endblock %}

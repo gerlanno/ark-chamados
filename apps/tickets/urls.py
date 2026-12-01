@@ -1,0 +1,22 @@
+from django.urls import path
+
+from . import views
+
+app_name = "tickets"
+
+urlpatterns = [
+    path("", views.dashboard_view, name="dashboard"),
+    path("tickets/list/", views.ticket_list_view, name="ticket_list"),
+    path("tickets/new/modal/", views.new_ticket_modal_view, name="new_ticket_modal"),
+    path("tickets/create/", views.ticket_create_view, name="ticket_create"),
+    path("tickets/export/modal/", views.export_csv_modal_view, name="export_csv_modal"),
+    path("tickets/export/csv/", views.export_csv_view, name="export_csv"),
+    path("tickets/<int:ticket_id>/", views.ticket_detail_view, name="ticket_detail"),
+    path("tickets/<int:ticket_id>/assign/", views.ticket_assign_view, name="ticket_assign"),
+    path("tickets/<int:ticket_id>/status/", views.ticket_status_view, name="ticket_status"),
+    path("tickets/<int:ticket_id>/bdesk/", views.ticket_bdesk_view, name="ticket_bdesk"),
+    path("tickets/<int:ticket_id>/notes/", views.ticket_note_create_view, name="ticket_note_create"),
+    path("tickets/<int:ticket_id>/transfer/", views.ticket_transfer_view, name="ticket_transfer"),
+    path("tickets/<int:ticket_id>/close/", views.ticket_close_view, name="ticket_close"),
+    path("attachments/<int:attachment_id>/", views.attachment_serve_view, name="attachment_serve"),
+]

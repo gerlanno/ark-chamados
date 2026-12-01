@@ -1,0 +1,96 @@
+<div id="exportCsvModal" class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4 overflow-y-auto">
+  <div class="w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-auto">
+    <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+      <div>
+        <h3 class="text-base font-bold text-slate-900">Exportar Chamados para CSV</h3>
+        <p class="text-xs text-slate-500">
+          Serão exportados <strong>{{ filtered_count }}</strong> chamado(s) conforme os filtros ativos na fila.
+        </p>
+      </div>
+      <button
+        type="button"
+        data-close-modal="exportModalContainer"
+        class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+      >
+        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <form method="get" action="{% url 'tickets:export_csv' %}" class="p-6 space-y-5 max-h-[82vh] overflow-y-auto custom-scroll">
+      <!-- Preserva os filtros ativos -->
+      <input type="hidden" name="q" value="{{ filter_state.q }}" />
+      <input type="hidden" name="status" value="{{ filter_state.status }}" />
+      <input type="hidden" name="priority" value="{{ filter_state.priority }}" />
+      <input type="hidden" name="solver_department" value="{{ filter_state.solver_department }}" />
+      <input type="hidden" name="classification" value="{{ filter_state.classification }}" />
+      <input type="hidden" name="assignee" value="{{ filter_state.assignee }}" />
+      <input type="hidden" name="bdesk" value="{{ filter_state.bdesk }}" />
+
+      <div class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-600">
+            Escolha as colunas para exportação
+          </span>
+          <div class="flex items-center gap-2 text-xs">
+            <button type="button" id="csvSelectAllBtn" class="font-semibold text-brand-700 hover:underline">Selecionar todas</button>
+            <span class="text-slate-300">|</span>
+            <button type="button" id="csvSelectDefaultBtn" class="font-semibold text-slate-600 hover:underline">Padrão</button>
+            <span class="text-slate-300">|</span>
+            <button type="button" id="csvSelectNoneBtn" class="font-semibold text-slate-500 hover:underline">Desmarcar todas</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+          {% for col in export_columns %}
+          <label class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-700 hover:bg-white cursor-pointer transition">
+            <input
+              type="checkbox"
+              name="columns"
+              value="{{ col.key }}"
+              data-default="{% if col.default_selected %}1{% else %}0{% endif %}"
+              {% if col.default_selected %}checked{% endif %}
+              class="csv-col-checkbox h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+            />
+            <span>{{ col.label }}</span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <span class="block text-xs font-bold uppercase tracking-wider text-slate-600">Separador de colunas</span>
+          <span class="text-[11px] text-slate-400">Use ponto e vírgula (;) para abrir diretamente no Excel em Português</span>
+        </div>
+        <select
+          name="delimiter"
+          class="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 focus:border-brand-600 focus:outline-none"
+        >
+          <option value=";" selected>Ponto e vírgula (;) — Excel PT-BR</option>
+          <option value=",">Vírgula (,) — Padrão internacional</option>
+        </select>
+      </div>
+
+      <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+        <button
+          type="button"
+          data-close-modal="exportModalContainer"
+          class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        >
+          Cancelar
+        </button>
+        <button
+          type="submit"
+          class="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-semibold text-white hover:bg-emerald-700 shadow-sm transition"
+        >
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+          </svg>
+          <span>Baixar CSV</span>
+        </button>
+      </div>
+    </form>
+  </div>
+</div>

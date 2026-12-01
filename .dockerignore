@@ -1,0 +1,14 @@
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.py[cod]
+data/
+*.sqlite3*
+.env
+staticfiles/
+.git/
+Ark chamados - Gerado pelo Gemini.html
+VEREDITO_ARK_CHAMADOS.md
+conversas/
+Conversas/
