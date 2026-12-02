@@ -6,7 +6,7 @@ __pycache__/
 *$py.class
 
 # Banco de dados e arquivos locais
-data/
+/data/
 *.sqlite3
 *.sqlite3-wal
 *.sqlite3-shm
@@ -16,8 +16,9 @@ staticfiles/
 # Ambiente Node (somente para recompilar assets estáticos)
 node_modules/
 
-# Protótipo, histórico de conversas originais e relatórios locais
+# Protótipo, histórico de conversas originais, planilhas e relatórios locais
 Ark chamados - Gerado pelo Gemini.html
 VEREDITO_ARK_CHAMADOS.md
 conversas/
 Conversas/
+resources/

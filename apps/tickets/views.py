@@ -3,6 +3,7 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -11,20 +12,33 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import User
 
+from .analytics import build_overview_analytics
 from .export import EXPORT_COLUMNS, build_tickets_csv_response
 from .filters import filter_tickets_queryset, get_kpi_counts
-from .forms import CloseTicketForm, NewTicketForm
-from .models import ClosureClassification, Department, Ticket, TicketAttachment, TicketEvent
+from .forms import CloseTicketForm, EditTicketDetailsForm, NewTicketForm
+from .models import (
+    ClosureClassification,
+    Department,
+    OpeningClassification,
+    Ticket,
+    TicketAttachment,
+    TicketEvent,
+)
 from .services import (
-    MAX_NOTE_IMAGES,
+    MAX_NOTE_FILES,
+    SAFE_INLINE_IMAGE_TYPES,
     TicketRuleError,
     add_ticket_note,
     assign_ticket_to_user,
     change_ticket_status,
     close_ticket,
     create_ticket,
+    get_allowed_opening_classifications,
+    get_allowed_statuses_for_department,
+    soft_delete_ticket,
     transfer_ticket_department,
     update_bdesk_ticket,
+    update_ticket_details,
 )
 
 PAGE_SIZE = 25
@@ -35,7 +49,14 @@ def _no_store(response: HttpResponse) -> HttpResponse:
     return response
 
 
+def _get_active_ticket_or_404(ticket_id: int) -> Ticket:
+    return get_object_or_404(Ticket, pk=ticket_id, is_deleted=False)
+
+
 def _build_filter_state(params) -> dict[str, str]:
+    sort_val = (params.get("sort") or "newest").strip()
+    if sort_val not in ("newest", "oldest"):
+        sort_val = "newest"
     return {
         "q": (params.get("q") or "").strip(),
         "status": (params.get("status") or "ALL").strip() or "ALL",
@@ -44,6 +65,9 @@ def _build_filter_state(params) -> dict[str, str]:
         "classification": (params.get("classification") or "ALL").strip() or "ALL",
         "assignee": (params.get("assignee") or "ALL").strip() or "ALL",
         "bdesk": (params.get("bdesk") or "ALL").strip() or "ALL",
+        "date_from": (params.get("date_from") or "").strip(),
+        "date_to": (params.get("date_to") or "").strip(),
+        "sort": sort_val,
     }
 
 
@@ -55,7 +79,11 @@ def _build_list_context(request, params=None) -> dict:
     page_number = source.get("page") or 1
     page_obj = paginator.get_page(page_number)
 
-    query_params = {k: v for k, v in filter_state.items() if v and v != "ALL"}
+    query_params = {
+        k: v
+        for k, v in filter_state.items()
+        if v and not (v == "ALL" or (k == "sort" and v == "newest"))
+    }
     return {
         "page_obj": page_obj,
         "tickets_total_filtered": paginator.count,
@@ -67,20 +95,51 @@ def _build_list_context(request, params=None) -> dict:
 
 def _build_filter_options() -> dict:
     departments = Department.objects.filter(is_active=True)
-    assignee_users = User.objects.filter(assigned_tickets__isnull=False).distinct().order_by("name")
+    assignee_users = (
+        User.objects.filter(assigned_tickets__is_deleted=False).distinct().order_by("name")
+    )
     bdesk_codes = list(
-        Ticket.objects.exclude(bdesk_ticket="")
+        Ticket.objects.filter(is_deleted=False)
+        .exclude(bdesk_ticket="")
         .values_list("bdesk_ticket", flat=True)
         .distinct()
         .order_by("bdesk_ticket")
     )
+
+    used_statuses = list(
+        Ticket.objects.filter(is_deleted=False)
+        .values_list("status", flat=True)
+        .distinct()
+        .order_by("status")
+    )
+    status_options: list[str] = []
+    seen_st: set[str] = set()
+    for s in [*Ticket.UNIVERSAL_STATUSES, *used_statuses]:
+        if s and s not in seen_st:
+            seen_st.add(s)
+            status_options.append(s)
+
+    opening_names = list(
+        OpeningClassification.objects.filter(is_active=True)
+        .values_list("name", flat=True)
+        .distinct()
+        .order_by("name")
+    )
+    used_classifications = list(
+        Ticket.objects.filter(is_deleted=False)
+        .values_list("classification", flat=True)
+        .distinct()
+        .order_by("classification")
+    )
+    classification_options = sorted({*opening_names, *used_classifications} - {""})
+
     return {
         "departments": departments,
         "assignee_users": assignee_users,
         "bdesk_codes": bdesk_codes,
-        "classifications": Ticket.Classification.choices,
+        "classification_options": classification_options,
         "priorities": Ticket.Priority.choices,
-        "statuses": Ticket.Status.choices,
+        "status_options": status_options,
     }
 
 
@@ -90,6 +149,9 @@ def _build_detail_context(
     *,
     active_tab: str = "notes",
     bdesk_feedback: str = "",
+    details_feedback: str = "",
+    details_error: str = "",
+    edit_details_open: bool = False,
     note_error: str = "",
     transfer_error: str = "",
     close_error: str = "",
@@ -101,7 +163,7 @@ def _build_detail_context(
         "created_by",
         "closed_by",
         "closure_classification",
-    ).get(pk=ticket.pk)
+    ).get(pk=ticket.pk, is_deleted=False)
 
     all_events = list(
         ticket.events.select_related("actor")
@@ -125,11 +187,18 @@ def _build_detail_context(
         is_active=True,
         department_id=ticket.solver_department_id,
     )
+    allowed_statuses = get_allowed_statuses_for_department(ticket.solver_department)
+    if ticket.status and ticket.status not in allowed_statuses:
+        allowed_statuses = [ticket.status, *allowed_statuses]
+
+    opening_classifications = get_allowed_opening_classifications(ticket.solver_department)
+    if ticket.classification and ticket.classification not in opening_classifications:
+        opening_classifications = [ticket.classification, *opening_classifications]
 
     related_bdesk_count = 0
     if ticket.bdesk_ticket:
         related_bdesk_count = (
-            Ticket.objects.filter(bdesk_ticket=ticket.bdesk_ticket)
+            Ticket.objects.filter(is_deleted=False, bdesk_ticket=ticket.bdesk_ticket)
             .exclude(pk=ticket.pk)
             .count()
         )
@@ -145,12 +214,18 @@ def _build_detail_context(
         "can_edit_work": can_edit_work,
         "can_transfer_or_close": can_transfer_or_close,
         "can_edit_bdesk": not ticket.is_closed,
+        "can_edit_details": not ticket.is_closed,
+        "can_delete": user.is_admin,
         "transfer_departments": transfer_departments,
         "closure_classifications": closure_classifications,
-        "statuses": Ticket.Status.choices,
-        "max_note_images": MAX_NOTE_IMAGES,
+        "allowed_statuses": allowed_statuses,
+        "opening_classifications": opening_classifications,
+        "max_note_files": MAX_NOTE_FILES,
         "related_bdesk_count": related_bdesk_count,
         "bdesk_feedback": bdesk_feedback,
+        "details_feedback": details_feedback,
+        "details_error": details_error,
+        "edit_details_open": edit_details_open,
         "note_error": note_error,
         "transfer_error": transfer_error,
         "close_error": close_error,
@@ -213,6 +288,26 @@ def ticket_list_view(request):
 
 @require_GET
 @login_required
+def opening_classifications_partial(request):
+    """Retorna as opções HTML de classificação de abertura conforme o departamento selecionado."""
+    dept_id = (request.GET.get("solver_department") or request.GET.get("department_id") or "").strip()
+    selected = (request.GET.get("selected") or "").strip()
+    options: list[str] = []
+    if dept_id.isdigit():
+        dept = Department.objects.filter(pk=int(dept_id), is_active=True).first()
+        if dept:
+            options = get_allowed_opening_classifications(dept)
+    return _no_store(
+        render(
+            request,
+            "tickets/partials/opening_classifications_options.html",
+            {"options": options, "selected": selected, "has_department": bool(dept_id.isdigit() and options)},
+        )
+    )
+
+
+@require_GET
+@login_required
 def new_ticket_modal_view(request):
     form = NewTicketForm()
     return _no_store(
@@ -222,7 +317,7 @@ def new_ticket_modal_view(request):
             {
                 "form": form,
                 "departments": Department.objects.filter(is_active=True),
-                "classifications": Ticket.Classification.choices,
+                "opening_options": [],
                 "priorities": Ticket.Priority.choices,
             },
         )
@@ -234,13 +329,19 @@ def new_ticket_modal_view(request):
 def ticket_create_view(request):
     form = NewTicketForm(request.POST)
     if not form.is_valid():
+        dept_id = (request.POST.get("solver_department") or "").strip()
+        opening_options: list[str] = []
+        if dept_id.isdigit():
+            dept = Department.objects.filter(pk=int(dept_id), is_active=True).first()
+            if dept:
+                opening_options = get_allowed_opening_classifications(dept)
         response = render(
             request,
             "tickets/partials/new_ticket_modal.html",
             {
                 "form": form,
                 "departments": Department.objects.filter(is_active=True),
-                "classifications": Ticket.Classification.choices,
+                "opening_options": opening_options,
                 "priorities": Ticket.Priority.choices,
                 "form_data": request.POST,
             },
@@ -276,7 +377,7 @@ def ticket_create_view(request):
 @require_GET
 @login_required
 def ticket_detail_view(request, ticket_id: int):
-    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    ticket = _get_active_ticket_or_404(ticket_id)
     active_tab = request.GET.get("tab", "notes")
     ctx = _build_detail_context(ticket, request.user, active_tab=active_tab)
     return _no_store(render(request, "tickets/partials/ticket_detail_modal.html", ctx))
@@ -285,7 +386,7 @@ def ticket_detail_view(request, ticket_id: int):
 @require_POST
 @login_required
 def ticket_assign_view(request, ticket_id: int):
-    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    ticket = _get_active_ticket_or_404(ticket_id)
     active_tab = request.POST.get("active_tab", "notes")
     try:
         ticket = assign_ticket_to_user(ticket=ticket, actor=request.user)
@@ -308,7 +409,7 @@ def ticket_assign_view(request, ticket_id: int):
 @require_POST
 @login_required
 def ticket_status_view(request, ticket_id: int):
-    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    ticket = _get_active_ticket_or_404(ticket_id)
     active_tab = request.POST.get("active_tab", "notes")
     new_status = (request.POST.get("status") or "").strip()
     try:
@@ -332,7 +433,7 @@ def ticket_status_view(request, ticket_id: int):
 @require_POST
 @login_required
 def ticket_bdesk_view(request, ticket_id: int):
-    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    ticket = _get_active_ticket_or_404(ticket_id)
     active_tab = request.POST.get("active_tab", "notes")
     bdesk_val = request.POST.get("bdesk_ticket", "")
     try:
@@ -357,16 +458,65 @@ def ticket_bdesk_view(request, ticket_id: int):
 
 @require_POST
 @login_required
+def ticket_edit_details_view(request, ticket_id: int):
+    """Edita Código Cliente, Designador, E-mail, Contato e Classificação de um chamado aberto."""
+    ticket = _get_active_ticket_or_404(ticket_id)
+    active_tab = request.POST.get("active_tab", "notes")
+    form = EditTicketDetailsForm(request.POST)
+    if not form.is_valid():
+        first_err = next(iter(form.errors.values()))[0] if form.errors else "Dados inválidos."
+        return _render_detail_response(
+            request,
+            ticket,
+            trigger_refresh=False,
+            active_tab=active_tab,
+            edit_details_open=True,
+            details_error=first_err,
+        )
+
+    cleaned = form.cleaned_data
+    try:
+        ticket, changed = update_ticket_details(
+            ticket=ticket,
+            actor=request.user,
+            client_code=cleaned["client_code"],
+            designator=cleaned["designator"],
+            contact_email=cleaned["contact_email"],
+            contact_info=cleaned["contact_info"],
+            classification=cleaned["classification"],
+        )
+    except TicketRuleError as exc:
+        return _render_detail_response(
+            request,
+            ticket,
+            trigger_refresh=False,
+            active_tab=active_tab,
+            edit_details_open=True,
+            details_error=str(exc),
+        )
+
+    feedback = "Dados do chamado atualizados com sucesso." if changed else "Nenhuma alteração detectada."
+    return _render_detail_response(
+        request,
+        ticket,
+        trigger_refresh=changed,
+        active_tab=active_tab,
+        details_feedback=feedback,
+    )
+
+
+@require_POST
+@login_required
 def ticket_note_create_view(request, ticket_id: int):
-    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    ticket = _get_active_ticket_or_404(ticket_id)
     text = request.POST.get("note_text", "")
-    images = request.FILES.getlist("images")
+    files = request.FILES.getlist("images")
     try:
         add_ticket_note(
             ticket=ticket,
             actor=request.user,
             text=text,
-            uploaded_files=images,
+            uploaded_files=files,
         )
     except TicketRuleError as exc:
         return _render_detail_response(
@@ -387,7 +537,7 @@ def ticket_note_create_view(request, ticket_id: int):
 @require_POST
 @login_required
 def ticket_transfer_view(request, ticket_id: int):
-    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    ticket = _get_active_ticket_or_404(ticket_id)
     active_tab = request.POST.get("active_tab", "notes")
     target_dept_id = (request.POST.get("target_department") or "").strip()
     if not target_dept_id.isdigit():
@@ -425,7 +575,7 @@ def ticket_transfer_view(request, ticket_id: int):
 @require_POST
 @login_required
 def ticket_close_view(request, ticket_id: int):
-    ticket = get_object_or_404(Ticket, pk=ticket_id)
+    ticket = _get_active_ticket_or_404(ticket_id)
     active_tab = request.POST.get("active_tab", "notes")
     form = CloseTicketForm(request.POST, department=ticket.solver_department)
     if not form.is_valid():
@@ -466,29 +616,89 @@ def ticket_close_view(request, ticket_id: int):
     )
 
 
+@require_POST
+@login_required
+def ticket_delete_view(request, ticket_id: int):
+    """Exclui logicamente um chamado — permitido exclusivamente para Administrador."""
+    if not request.user.is_admin:
+        raise PermissionDenied("Apenas administradores podem excluir chamados.")
+
+    ticket = _get_active_ticket_or_404(ticket_id)
+    try:
+        soft_delete_ticket(ticket=ticket, actor=request.user)
+    except TicketRuleError as exc:
+        return _render_detail_response(
+            request,
+            ticket,
+            trigger_refresh=False,
+            action_error=str(exc),
+        )
+
+    response = _no_store(HttpResponse(""))
+    response["HX-Trigger-After-Settle"] = json.dumps(
+        {"closeDetailModal": True, "arkTicketsChanged": True}
+    )
+    return response
+
+
 @require_GET
 @login_required
 def attachment_serve_view(request, attachment_id: int):
-    """Serve imagens anexadas apenas para colaboradores autenticados."""
-    attachment = get_object_or_404(TicketAttachment, pk=attachment_id)
+    """Serve anexos apenas para colaboradores autenticados (inline só para imagens seguras)."""
+    attachment = get_object_or_404(
+        TicketAttachment.objects.select_related("event__ticket"),
+        pk=attachment_id,
+        event__ticket__is_deleted=False,
+    )
     try:
         file_handle = attachment.file.open("rb")
     except FileNotFoundError as exc:
         raise Http404("Arquivo de anexo não encontrado.") from exc
 
-    response = FileResponse(
-        file_handle,
-        content_type=attachment.content_type or "application/octet-stream",
-    )
-    safe_name = Path(attachment.original_name or "imagem").name.replace('"', "")
-    response["Content-Disposition"] = f'inline; filename="{safe_name}"'
+    ct = (attachment.content_type or "application/octet-stream").lower()
+    disposition = "inline" if ct in SAFE_INLINE_IMAGE_TYPES else "attachment"
+    response = FileResponse(file_handle, content_type=ct)
+    safe_name = Path(attachment.original_name or "anexo").name.replace('"', "")
+    response["Content-Disposition"] = f'{disposition}; filename="{safe_name}"'
     response["X-Content-Type-Options"] = "nosniff"
     return response
 
 
 @require_GET
 @login_required
+def overview_modal_view(request):
+    """Visão Geral & SLA — acessível exclusivamente para Gestor e Administrador."""
+    if not request.user.can_view_overview:
+        raise PermissionDenied("Apenas gestores e administradores podem acessar a Visão Geral.")
+
+    dept_raw = (request.GET.get("department") or "").strip()
+    dept_id = int(dept_raw) if dept_raw.isdigit() else None
+    date_from = (request.GET.get("date_from") or "").strip()
+    date_to = (request.GET.get("date_to") or "").strip()
+
+    analytics = build_overview_analytics(
+        department_id=dept_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+    return _no_store(
+        render(
+            request,
+            "tickets/partials/overview_modal.html",
+            {
+                "analytics": analytics,
+                "departments": Department.objects.filter(is_active=True),
+                "selected_dept_id": dept_raw,
+            },
+        )
+    )
+
+
+@require_GET
+@login_required
 def export_csv_modal_view(request):
+    if not request.user.is_admin:
+        raise PermissionDenied("Apenas administradores podem exportar chamados.")
     filter_state = _build_filter_state(request.GET)
     filtered_count = filter_tickets_queryset(filter_state, request.user).count()
     return _no_store(
@@ -507,6 +717,8 @@ def export_csv_modal_view(request):
 @require_GET
 @login_required
 def export_csv_view(request):
+    if not request.user.is_admin:
+        raise PermissionDenied("Apenas administradores podem exportar chamados.")
     filter_state = _build_filter_state(request.GET)
     qs = filter_tickets_queryset(filter_state, request.user)
     selected_keys = request.GET.getlist("columns")

@@ -7,7 +7,7 @@
     type="button"
     data-filter-status="ALL"
     hx-get="{% url 'tickets:ticket_list' %}?status=ALL"
-    hx-include="#filtersForm [name='q'], #filtersForm [name='priority'], #filtersForm [name='solver_department'], #filtersForm [name='classification'], #filtersForm [name='assignee'], #filtersForm [name='bdesk']"
+    hx-include="#filtersForm [name='q'], #filtersForm [name='priority'], #filtersForm [name='solver_department'], #filtersForm [name='classification'], #filtersForm [name='assignee'], #filtersForm [name='bdesk'], #filtersForm [name='date_from'], #filtersForm [name='date_to'], #filtersForm [name='sort']"
     hx-target="#ticketsListContainer"
     hx-swap="innerHTML"
     class="kpi-card group text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-brand-300 transition"
@@ -25,9 +25,9 @@
 
   <button
     type="button"
-    data-filter-status="Aberto"
-    hx-get="{% url 'tickets:ticket_list' %}?status=Aberto"
-    hx-include="#filtersForm [name='q'], #filtersForm [name='priority'], #filtersForm [name='solver_department'], #filtersForm [name='classification'], #filtersForm [name='assignee'], #filtersForm [name='bdesk']"
+    data-filter-status="__GROUP_OPEN__"
+    hx-get="{% url 'tickets:ticket_list' %}?status=__GROUP_OPEN__"
+    hx-include="#filtersForm [name='q'], #filtersForm [name='priority'], #filtersForm [name='solver_department'], #filtersForm [name='classification'], #filtersForm [name='assignee'], #filtersForm [name='bdesk'], #filtersForm [name='date_from'], #filtersForm [name='date_to'], #filtersForm [name='sort']"
     hx-target="#ticketsListContainer"
     hx-swap="innerHTML"
     class="kpi-card group text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-sky-300 transition"
@@ -45,9 +45,9 @@
 
   <button
     type="button"
-    data-filter-status="Em Andamento"
-    hx-get="{% url 'tickets:ticket_list' %}?status=Em%20Andamento"
-    hx-include="#filtersForm [name='q'], #filtersForm [name='priority'], #filtersForm [name='solver_department'], #filtersForm [name='classification'], #filtersForm [name='assignee'], #filtersForm [name='bdesk']"
+    data-filter-status="__GROUP_PROGRESS__"
+    hx-get="{% url 'tickets:ticket_list' %}?status=__GROUP_PROGRESS__"
+    hx-include="#filtersForm [name='q'], #filtersForm [name='priority'], #filtersForm [name='solver_department'], #filtersForm [name='classification'], #filtersForm [name='assignee'], #filtersForm [name='bdesk'], #filtersForm [name='date_from'], #filtersForm [name='date_to'], #filtersForm [name='sort']"
     hx-target="#ticketsListContainer"
     hx-swap="innerHTML"
     class="kpi-card group text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-amber-300 transition"
@@ -65,9 +65,9 @@
 
   <button
     type="button"
-    data-filter-status="Concluído"
-    hx-get="{% url 'tickets:ticket_list' %}?status=Conclu%C3%ADdo"
-    hx-include="#filtersForm [name='q'], #filtersForm [name='priority'], #filtersForm [name='solver_department'], #filtersForm [name='classification'], #filtersForm [name='assignee'], #filtersForm [name='bdesk']"
+    data-filter-status="__GROUP_DONE__"
+    hx-get="{% url 'tickets:ticket_list' %}?status=__GROUP_DONE__"
+    hx-include="#filtersForm [name='q'], #filtersForm [name='priority'], #filtersForm [name='solver_department'], #filtersForm [name='classification'], #filtersForm [name='assignee'], #filtersForm [name='bdesk'], #filtersForm [name='date_from'], #filtersForm [name='date_to'], #filtersForm [name='sort']"
     hx-target="#ticketsListContainer"
     hx-swap="innerHTML"
     class="kpi-card group text-left rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-emerald-300 transition"

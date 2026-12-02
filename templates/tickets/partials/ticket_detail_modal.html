@@ -1,7 +1,7 @@
 <div id="detailModal" class="fixed inset-0 z-40 flex items-center justify-center modal-backdrop p-4 overflow-y-auto">
   <div class="w-full max-w-6xl max-h-[92vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-auto">
 
-    <!-- Cabeçalho do Modal (Protocolo e Status destacados com rótulos descritivos) -->
+    <!-- Cabeçalho do Modal -->
     <div class="flex items-center justify-between gap-4 border-b border-slate-200 px-6 py-4 bg-white shrink-0">
       <div class="flex flex-wrap items-center gap-3">
         <div class="rounded-xl border border-brand-100 bg-brand-50 px-3.5 py-2">
@@ -13,7 +13,7 @@
           <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Status do Chamado</span>
           <span
             id="detailStatusBadge"
-            class="mt-1 inline-flex items-center rounded-full px-3.5 py-1 text-sm font-bold {% if ticket.status == 'Aberto' %}bg-sky-50 text-sky-700 border border-sky-200{% elif ticket.status == 'Em Andamento' %}bg-amber-50 text-amber-700 border border-amber-200{% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}"
+            class="mt-1 inline-flex items-center rounded-full px-3.5 py-1 text-sm font-bold {% if ticket.status_badge_kind == 'open' %}bg-sky-50 text-sky-700 border border-sky-200{% elif ticket.status_badge_kind == 'done' %}bg-emerald-50 text-emerald-700 border border-emerald-200{% elif ticket.status_badge_kind == 'canceled' %}bg-rose-50 text-rose-700 border border-rose-200{% else %}bg-amber-50 text-amber-700 border border-amber-200{% endif %}"
           >
             {{ ticket.status }}{% if ticket.is_closed %} • Encerrado{% endif %}
           </span>
@@ -25,6 +25,11 @@
           <span class="mt-0.5 block font-mono text-sm sm:text-base font-bold text-purple-700">{{ ticket.bdesk_ticket }}</span>
         </div>
         {% endif %}
+
+        <div class="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2">
+          <span class="block text-[10px] font-bold uppercase tracking-wider text-slate-500">Tempo Aberto</span>
+          <span class="mt-0.5 block font-mono text-sm sm:text-base font-bold text-slate-800">{{ ticket.open_duration_display }}</span>
+        </div>
       </div>
 
       <button
@@ -38,14 +43,14 @@
       </button>
     </div>
 
-    <!-- Corpo Dividido: Conteúdo Principal (Esquerda) + Sidebar de Ações (Direita) -->
+    <!-- Corpo Dividido -->
     <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
 
-      <!-- COLUNA ESQUERDA: DETALHES, ANOTAÇÕES E AUDITORIA -->
+      <!-- COLUNA ESQUERDA: DETALHES, EDIÇÃO, ANOTAÇÕES E AUDITORIA -->
       <div class="flex-1 overflow-y-auto custom-scroll p-6 space-y-6">
         {% if ticket.is_closed %}
         <div class="rounded-xl border border-slate-300 bg-slate-100 px-4 py-3 text-xs font-medium text-slate-700">
-          Este chamado está <strong>Encerrado</strong>. Novas anotações, alterações de status, edição de Ticket Bdesk e transferências estão bloqueadas.
+          Este chamado está <strong>Encerrado</strong>. Novas anotações, alterações de status, edição de dados, edição de Ticket Bdesk e transferências estão bloqueadas.
         </div>
         {% endif %}
 
@@ -62,107 +67,229 @@
           <p class="mt-1 rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm leading-relaxed text-slate-700 whitespace-pre-line">{{ ticket.description }}</p>
         </div>
 
-        <div class="grid grid-cols-1 gap-4 rounded-xl border border-slate-200 bg-slate-50/50 p-4 sm:grid-cols-3">
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Código Cliente</span>
-            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.client_code }}</span>
-          </div>
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Designador</span>
-            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.designator }}</span>
-          </div>
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Ticket Bdesk (Opcional)</span>
-            <form
-              id="detailBdeskForm"
-              hx-post="{% url 'tickets:ticket_bdesk' ticket.id %}"
-              hx-target="#detailModalContainer"
-              hx-swap="innerHTML"
-              hx-disabled-elt="find button[type='submit']"
-              class="mt-1 flex items-center gap-1.5"
+        <!-- Card de Dados do Chamado (com edição inline enquanto aberto) -->
+        <div class="rounded-xl border border-slate-200 bg-slate-50/50 p-4 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200">
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-500">Dados do Chamado</span>
+            {% if can_edit_details %}
+            <button
+              id="toggleEditDetailsBtn"
+              type="button"
+              class="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
             >
-              {% csrf_token %}
-              <input type="hidden" name="active_tab" value="{{ active_tab }}" class="ark-active-tab-input" />
-              <input
-                id="detailBdeskInput"
-                name="bdesk_ticket"
-                type="text"
-                value="{{ ticket.bdesk_ticket }}"
-                data-saved-value="{{ ticket.bdesk_ticket }}"
-                placeholder="Não informado"
-                {% if not can_edit_bdesk %}disabled{% endif %}
-                class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-semibold text-slate-800 placeholder-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
-              />
-              <button
-                type="submit"
-                id="saveBdeskBtn"
-                title="Salvar Ticket Bdesk"
-                class="hidden shrink-0 rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700 transition disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                Salvar
-              </button>
-            </form>
-            {% if bdesk_feedback %}
-            <p id="detailBdeskFeedback" class="mt-1 text-[11px] font-medium text-emerald-600">{{ bdesk_feedback }}</p>
+              <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+              </svg>
+              <span>{% if edit_details_open %}Fechar edição{% else %}Editar dados{% endif %}</span>
+            </button>
             {% endif %}
-            {% if related_bdesk_count > 0 %}
-            <p class="mt-1 text-[11px] text-slate-500">
-              Também vinculado a {{ related_bdesk_count }} outro(s) chamado(s).
-            </p>
-            {% endif %}
-          </div>
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">E-mail</span>
-            <span class="mt-0.5 block text-sm font-medium text-slate-800 break-all">{{ ticket.contact_email }}</span>
-          </div>
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Contato</span>
-            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.contact_info }}</span>
-          </div>
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Departamento Solucionador</span>
-            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.solver_department.name }}</span>
-          </div>
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Classificação</span>
-            <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.classification }}</span>
-          </div>
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Responsável</span>
-            <span class="mt-0.5 block text-sm font-semibold {% if ticket.assignee %}text-slate-800{% else %}text-slate-400 italic{% endif %}">
-              {% if ticket.assignee %}{{ ticket.assignee.name }}{% else %}Não atribuído{% endif %}
-            </span>
-          </div>
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Prioridade</span>
-            <span class="mt-1 inline-block rounded-md px-2 py-0.5 text-xs font-semibold {% if ticket.priority == 'Alta' %}bg-rose-50 text-rose-700 border border-rose-200{% elif ticket.priority == 'Média' %}bg-amber-50 text-amber-700 border border-amber-200{% else %}bg-slate-100 text-slate-700 border border-slate-200{% endif %}">
-              {{ ticket.priority }}
-            </span>
-          </div>
-          <div>
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Abertura</span>
-            <span class="mt-0.5 block text-sm font-medium text-slate-700">{{ ticket.created_at|date:"d/m/Y H:i" }}</span>
-          </div>
-          <div class="sm:col-span-2">
-            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Aberto por</span>
-            <span class="mt-0.5 block text-sm font-semibold text-brand-700">{{ ticket.created_by.name }}</span>
           </div>
 
-          {% if ticket.is_closed %}
-          <div class="sm:col-span-3 pt-2 border-t border-slate-200 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Data de normalização</span>
-              <span class="mt-0.5 block text-sm font-semibold text-slate-800">
-                {% if ticket.normalization_at %}{{ ticket.normalization_at|date:"d/m/Y H:i" }}{% else %}Não informada{% endif %}
-              </span>
-            </div>
-            <div>
-              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Classificação de encerramento</span>
-              <span class="mt-0.5 block text-sm font-semibold text-rose-700">
-                {% if ticket.closure_classification %}{{ ticket.closure_classification.name }}{% else %}Não informada{% endif %}
-              </span>
-            </div>
+          {% if details_feedback %}
+          <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-700">
+            {{ details_feedback }}
           </div>
+          {% endif %}
+
+          {% if details_error %}
+          <div class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+            {{ details_error }}
+          </div>
+          {% endif %}
+
+          <!-- Visualização padrão -->
+          <div id="ticketDetailsReadView" class="{% if edit_details_open %}hidden {% endif %}grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Código Cliente</span>
+              <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.client_code }}</span>
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Designador</span>
+              <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.designator }}</span>
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Ticket Bdesk (Opcional)</span>
+              <form
+                id="detailBdeskForm"
+                hx-post="{% url 'tickets:ticket_bdesk' ticket.id %}"
+                hx-target="#detailModalContainer"
+                hx-swap="innerHTML"
+                hx-disabled-elt="find button[type='submit']"
+                class="mt-1 flex items-center gap-1.5"
+              >
+                {% csrf_token %}
+                <input type="hidden" name="active_tab" value="{{ active_tab }}" class="ark-active-tab-input" />
+                <input
+                  id="detailBdeskInput"
+                  name="bdesk_ticket"
+                  type="text"
+                  value="{{ ticket.bdesk_ticket }}"
+                  data-saved-value="{{ ticket.bdesk_ticket }}"
+                  placeholder="Não informado"
+                  {% if not can_edit_bdesk %}disabled{% endif %}
+                  class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-semibold text-slate-800 placeholder-slate-400 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+                />
+                <button
+                  type="submit"
+                  id="saveBdeskBtn"
+                  title="Salvar Ticket Bdesk"
+                  class="hidden shrink-0 rounded-lg bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-brand-700 transition disabled:opacity-60 disabled:cursor-not-allowed"
+                >
+                  Salvar
+                </button>
+              </form>
+              {% if bdesk_feedback %}
+              <p id="detailBdeskFeedback" class="mt-1 text-[11px] font-medium text-emerald-600">{{ bdesk_feedback }}</p>
+              {% endif %}
+              {% if related_bdesk_count > 0 %}
+              <p class="mt-1 text-[11px] text-slate-500">
+                Também vinculado a {{ related_bdesk_count }} outro(s) chamado(s).
+              </p>
+              {% endif %}
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">E-mail</span>
+              <span class="mt-0.5 block text-sm font-medium text-slate-800 break-all">{{ ticket.contact_email }}</span>
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Contato</span>
+              <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.contact_info }}</span>
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Departamento Solucionador</span>
+              <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.solver_department.name }}</span>
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Classificação</span>
+              <span class="mt-0.5 block text-sm font-semibold text-slate-800">{{ ticket.classification }}</span>
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Responsável</span>
+              <span class="mt-0.5 block text-sm font-semibold {% if ticket.assignee %}text-slate-800{% else %}text-slate-400 italic{% endif %}">
+                {% if ticket.assignee %}{{ ticket.assignee.name }}{% else %}Não atribuído{% endif %}
+              </span>
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Prioridade</span>
+              <span class="mt-1 inline-block rounded-md px-2 py-0.5 text-xs font-semibold {% if ticket.priority == 'Alta' %}bg-rose-50 text-rose-700 border border-rose-200{% elif ticket.priority == 'Média' %}bg-amber-50 text-amber-700 border border-amber-200{% else %}bg-slate-100 text-slate-700 border border-slate-200{% endif %}">
+                {{ ticket.priority }}
+              </span>
+            </div>
+            <div>
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Abertura</span>
+              <span class="mt-0.5 block text-sm font-medium text-slate-700">{{ ticket.created_at|date:"d/m/Y H:i" }}</span>
+            </div>
+            <div class="sm:col-span-2">
+              <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Aberto por</span>
+              <span class="mt-0.5 block text-sm font-semibold text-brand-700">{{ ticket.created_by.name }}</span>
+            </div>
+
+            {% if ticket.is_closed %}
+            <div class="sm:col-span-3 pt-2 border-t border-slate-200 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Data de normalização</span>
+                <span class="mt-0.5 block text-sm font-semibold text-slate-800">
+                  {% if ticket.normalization_at %}{{ ticket.normalization_at|date:"d/m/Y H:i" }}{% else %}Não informada{% endif %}
+                </span>
+              </div>
+              <div>
+                <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Classificação de encerramento</span>
+                <span class="mt-0.5 block text-sm font-semibold text-rose-700">
+                  {% if ticket.closure_classification %}{{ ticket.closure_classification.name }}{% else %}Não informada{% endif %}
+                </span>
+              </div>
+            </div>
+            {% endif %}
+          </div>
+
+          <!-- Formulário inline de edição dos dados do chamado -->
+          {% if can_edit_details %}
+          <form
+            id="editDetailsForm"
+            hx-post="{% url 'tickets:ticket_edit_details' ticket.id %}"
+            hx-target="#detailModalContainer"
+            hx-swap="innerHTML"
+            hx-disabled-elt="find button[type='submit']"
+            class="{% if not edit_details_open %}hidden {% endif %}space-y-3"
+          >
+            {% csrf_token %}
+            <input type="hidden" name="active_tab" value="{{ active_tab }}" class="ark-active-tab-input" />
+            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label for="editClientCode" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Código Cliente *</label>
+                <input
+                  id="editClientCode"
+                  name="client_code"
+                  type="text"
+                  required
+                  value="{{ ticket.client_code }}"
+                  class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-brand-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label for="editDesignator" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Designador *</label>
+                <input
+                  id="editDesignator"
+                  name="designator"
+                  type="text"
+                  required
+                  value="{{ ticket.designator }}"
+                  class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-brand-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label for="editContactEmail" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">E-mail *</label>
+                <input
+                  id="editContactEmail"
+                  name="contact_email"
+                  type="email"
+                  required
+                  value="{{ ticket.contact_email }}"
+                  class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-brand-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label for="editContactInfo" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Contato *</label>
+                <input
+                  id="editContactInfo"
+                  name="contact_info"
+                  type="text"
+                  required
+                  value="{{ ticket.contact_info }}"
+                  class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-brand-600 focus:outline-none"
+                />
+              </div>
+              <div class="sm:col-span-2">
+                <label for="editClassification" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">Classificação *</label>
+                <select
+                  id="editClassification"
+                  name="classification"
+                  required
+                  class="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900 focus:border-brand-600 focus:outline-none"
+                >
+                  {% for cls in opening_classifications %}
+                  <option value="{{ cls }}" {% if ticket.classification == cls %}selected{% endif %}>{{ cls }}</option>
+                  {% endfor %}
+                </select>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+              <button
+                id="cancelEditDetailsBtn"
+                type="button"
+                class="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                class="rounded-xl bg-brand-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 transition"
+              >
+                Salvar Alterações
+              </button>
+            </div>
+          </form>
           {% endif %}
         </div>
 
@@ -211,7 +338,7 @@
                 <label for="noteInput" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
                   Registrar Nova Anotação
                 </label>
-                <span class="text-[11px] text-slate-400">Suporta texto, seleção, arrastar ou colar print (Ctrl+V)</span>
+                <span class="text-[11px] text-slate-400">Suporta texto, seleção, arrastar ou colar print (Ctrl+V) • PDF, DOC, XLS e imagens</span>
               </div>
 
               {% if ticket.is_closed %}
@@ -246,7 +373,6 @@
                       id="noteImageInput"
                       name="images"
                       type="file"
-                      accept="image/*"
                       multiple
                       class="hidden"
                     />
@@ -257,11 +383,11 @@
                       class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <svg class="h-4 w-4 text-brand-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
                       </svg>
-                      <span>Anexar imagens</span>
+                      <span>Anexar arquivos</span>
                     </button>
-                    <span id="noteAttachmentsCount" class="text-[11px] text-slate-400">Máx. {{ max_note_images }} imagens por anotação</span>
+                    <span id="noteAttachmentsCount" class="text-[11px] text-slate-400">Máx. {{ max_note_files }} arquivos (até 10 MB cada)</span>
                   </div>
 
                   <p id="noteAttachmentError" class="hidden text-xs font-medium text-rose-600"></p>
@@ -303,21 +429,40 @@
                   {% if ev.attachments.all %}
                   <div class="pt-2 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                     {% for att in ev.attachments.all %}
-                    <button
-                      type="button"
-                      data-lightbox-src="{% url 'tickets:attachment_serve' att.id %}"
-                      data-lightbox-name="{{ att.original_name }}"
-                      class="note-attachment-thumb group relative overflow-hidden rounded-xl border border-slate-200 bg-white text-left focus:outline-none focus:ring-2 focus:ring-brand-500"
-                    >
-                      <img
-                        src="{% url 'tickets:attachment_serve' att.id %}"
-                        alt="{{ att.original_name }}"
-                        class="h-24 w-full object-cover group-hover:scale-105 transition duration-200"
-                      />
-                      <div class="truncate px-2 py-1 text-[10px] font-medium text-slate-500">
-                        {{ att.original_name }}
-                      </div>
-                    </button>
+                      {% if att.is_image %}
+                      <button
+                        type="button"
+                        data-lightbox-src="{% url 'tickets:attachment_serve' att.id %}"
+                        data-lightbox-name="{{ att.original_name }}"
+                        class="note-attachment-thumb group relative overflow-hidden rounded-xl border border-slate-200 bg-white text-left focus:outline-none focus:ring-2 focus:ring-brand-500"
+                      >
+                        <img
+                          src="{% url 'tickets:attachment_serve' att.id %}"
+                          alt="{{ att.original_name }}"
+                          class="h-24 w-full object-cover group-hover:scale-105 transition duration-200"
+                        />
+                        <div class="truncate px-2 py-1 text-[10px] font-medium text-slate-500">
+                          {{ att.original_name }}
+                        </div>
+                      </button>
+                      {% else %}
+                      <a
+                        href="{% url 'tickets:attachment_serve' att.id %}"
+                        download="{{ att.original_name }}"
+                        class="group flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-2.5 text-left hover:border-brand-300 transition"
+                      >
+                        <div class="flex items-center justify-between gap-1.5">
+                          <span class="rounded-md bg-brand-50 px-2 py-0.5 font-mono text-[10px] font-bold text-brand-700">
+                            {{ att.extension_label }}
+                          </span>
+                          <span class="text-[10px] text-slate-400">{{ att.size_display }}</span>
+                        </div>
+                        <div class="mt-2 truncate text-[11px] font-semibold text-slate-700 group-hover:text-brand-700" title="{{ att.original_name }}">
+                          {{ att.original_name }}
+                        </div>
+                        <span class="mt-1 text-[10px] font-semibold text-brand-600">Baixar arquivo</span>
+                      </a>
+                      {% endif %}
                     {% endfor %}
                   </div>
                   {% endif %}
@@ -344,7 +489,7 @@
             <div class="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-1.5">
               <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div class="flex items-center gap-2">
-                  <span class="rounded-md px-2 py-0.5 text-[11px] font-semibold {% if ev.event_type == 'created' %}bg-brand-50 text-brand-700{% elif ev.event_type == 'status' %}bg-amber-50 text-amber-700{% elif ev.event_type == 'transfer' or ev.event_type == 'bdesk' %}bg-purple-50 text-purple-700{% elif ev.event_type == 'closed' %}bg-rose-50 text-rose-700{% elif ev.event_type == 'assignment' %}bg-sky-50 text-sky-700{% elif ev.event_type == 'note' %}bg-emerald-50 text-emerald-700{% else %}bg-slate-100 text-slate-700{% endif %}">
+                  <span class="rounded-md px-2 py-0.5 text-[11px] font-semibold {% if ev.event_type == 'created' or ev.event_type == 'updated' %}bg-brand-50 text-brand-700{% elif ev.event_type == 'status' %}bg-amber-50 text-amber-700{% elif ev.event_type == 'transfer' or ev.event_type == 'bdesk' %}bg-purple-50 text-purple-700{% elif ev.event_type == 'closed' or ev.event_type == 'deleted' %}bg-rose-50 text-rose-700{% elif ev.event_type == 'assignment' %}bg-sky-50 text-sky-700{% elif ev.event_type == 'note' %}bg-emerald-50 text-emerald-700{% else %}bg-slate-100 text-slate-700{% endif %}">
                     {{ ev.get_event_type_display }}
                   </span>
                   <span class="font-semibold text-slate-800">{{ ev.actor_name }}</span>
@@ -357,7 +502,7 @@
                 <span class="text-[11px] text-slate-400">{{ ev.created_at|date:"d/m/Y H:i" }}</span>
               </div>
               <p class="text-sm text-slate-700 whitespace-pre-line">
-                {% if ev.message %}{{ ev.message }}{% elif ev.attachments.all %}{{ ev.attachments.count }} imagem(ns) anexada(s) na anotação.{% endif %}
+                {% if ev.message %}{{ ev.message }}{% elif ev.attachments.all %}{{ ev.attachments.count }} arquivo(s) anexado(s) na anotação.{% endif %}
               </p>
             </div>
             {% empty %}
@@ -435,7 +580,7 @@
             <label for="detailStatusSelect" class="block text-xs font-bold uppercase tracking-wider text-slate-600">
               Alterar Status do Atendimento
             </label>
-            <span class="block text-[11px] text-slate-400 mt-0.5">Salva e audita automaticamente</span>
+            <span class="block text-[11px] text-slate-400 mt-0.5">Opções de {{ ticket.solver_department.name }}</span>
           </div>
           <form
             id="detailStatusForm"
@@ -452,10 +597,10 @@
               data-current-status="{{ ticket.status }}"
               data-protocol="{{ ticket.protocol }}"
               {% if not can_edit_work %}disabled{% endif %}
-              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20 disabled:opacity-60 disabled:cursor-not-allowed"
             >
-              {% for val, label in statuses %}
-              <option value="{{ val }}" {% if ticket.status == val %}selected{% endif %}>{{ label }}</option>
+              {% for st in allowed_statuses %}
+              <option value="{{ st }}" {% if ticket.status == st %}selected{% endif %}>{{ st }}</option>
               {% endfor %}
             </select>
           </form>
@@ -470,7 +615,7 @@
           {% endif %}
         </div>
 
-        <!-- 3. Card de Transferência ou Encerramento (Exibido somente quando atribuído) -->
+        <!-- 3. Card de Transferência ou Encerramento -->
         {% if ticket.assignee %}
         <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-4 shadow-2xs">
           {% if not ticket.is_closed and not can_transfer_or_close %}
@@ -591,6 +736,37 @@
           </form>
         </div>
         {% endif %}
+
+        <!-- 4. Exclusão exclusiva para Administrador -->
+        {% if can_delete %}
+        <div class="rounded-xl border border-rose-200 bg-white p-4 space-y-2.5 shadow-2xs">
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wider text-rose-700">
+              Excluir Chamado (Admin)
+            </div>
+            <p class="text-[11px] text-slate-500 mt-0.5">
+              Remove o chamado da fila e dos indicadores mantendo o registro de exclusão em banco.
+            </p>
+          </div>
+          <form
+            id="deleteTicketForm"
+            hx-post="{% url 'tickets:ticket_delete' ticket.id %}"
+            hx-trigger="confirmedSubmit"
+            hx-target="#detailModalContainer"
+            hx-swap="innerHTML"
+            hx-disabled-elt="find button[type='submit']"
+            data-protocol="{{ ticket.protocol }}"
+          >
+            {% csrf_token %}
+            <button
+              type="submit"
+              class="w-full rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition"
+            >
+              Excluir Chamado
+            </button>
+          </form>
+        </div>
+        {% endif %}
       </aside>
     </div>
 
@@ -600,7 +776,7 @@
         <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
         </svg>
-        <span>Registros auditados não podem ser excluídos</span>
+        <span>Eventos de auditoria são preservados integralmente</span>
       </span>
       <button
         type="button"

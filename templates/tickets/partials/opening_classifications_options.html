@@ -1,0 +1,8 @@
+{% if has_department %}
+  <option value="">Selecione a classificação...</option>
+  {% for opt in options %}
+  <option value="{{ opt }}" {% if selected == opt %}selected{% endif %}>{{ opt }}</option>
+  {% endfor %}
+{% else %}
+  <option value="">Selecione primeiro o departamento...</option>
+{% endif %}

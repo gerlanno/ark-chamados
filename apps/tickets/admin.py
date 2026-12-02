@@ -3,6 +3,8 @@ from django.contrib import admin
 from .models import (
     ClosureClassification,
     Department,
+    DepartmentStatus,
+    OpeningClassification,
     ProtocolSequence,
     Ticket,
     TicketAttachment,
@@ -15,6 +17,22 @@ class DepartmentAdmin(admin.ModelAdmin):
     list_display = ("name", "display_order", "is_active", "created_at")
     list_editable = ("display_order", "is_active")
     search_fields = ("name",)
+
+
+@admin.register(OpeningClassification)
+class OpeningClassificationAdmin(admin.ModelAdmin):
+    list_display = ("name", "department", "display_order", "is_active")
+    list_filter = ("department", "is_active")
+    list_editable = ("display_order", "is_active")
+    search_fields = ("name", "department__name")
+
+
+@admin.register(DepartmentStatus)
+class DepartmentStatusAdmin(admin.ModelAdmin):
+    list_display = ("name", "department", "display_order", "is_active")
+    list_filter = ("department", "is_active")
+    list_editable = ("display_order", "is_active")
+    search_fields = ("name", "department__name")
 
 
 @admin.register(ClosureClassification)
@@ -43,11 +61,12 @@ class TicketAdmin(admin.ModelAdmin):
         "priority",
         "status",
         "is_closed",
+        "is_deleted",
         "created_at",
     )
-    list_filter = ("status", "priority", "is_closed", "solver_department", "classification")
+    list_filter = ("status", "priority", "is_closed", "is_deleted", "solver_department", "classification")
     search_fields = ("protocol", "bdesk_ticket", "client_code", "designator", "subject")
-    readonly_fields = ("protocol", "created_at", "updated_at", "closed_at")
+    readonly_fields = ("protocol", "created_at", "updated_at", "closed_at", "deleted_at")
 
     def has_delete_permission(self, request, obj=None):
         return False

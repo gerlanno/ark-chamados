@@ -1,3 +1,4 @@
+import mimetypes
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
@@ -13,15 +14,32 @@ from apps.accounts.models import User
 from .models import (
     ClosureClassification,
     Department,
+    DepartmentStatus,
+    OpeningClassification,
     ProtocolSequence,
     Ticket,
     TicketAttachment,
     TicketEvent,
 )
 
-MAX_NOTE_IMAGES = 4
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_NOTE_FILES = 4
+MAX_NOTE_IMAGES = MAX_NOTE_FILES
+MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_IMAGE_DIMENSION = 1600
+SAFE_INLINE_IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+BLOCKED_EXTENSIONS = {
+    ".exe",
+    ".bat",
+    ".cmd",
+    ".sh",
+    ".msi",
+    ".ps1",
+    ".vbs",
+    ".scr",
+    ".com",
+    ".dll",
+    ".pif",
+}
 
 
 class TicketRuleError(Exception):
@@ -36,6 +54,35 @@ def _format_dt_br(dt) -> str:
     if not dt:
         return ""
     return timezone.localtime(dt).strftime("%d/%m/%Y %H:%M")
+
+
+def get_allowed_opening_classifications(department: Department) -> list[str]:
+    """Retorna as classificações de abertura configuradas para o departamento."""
+    items = list(
+        OpeningClassification.objects.filter(department=department, is_active=True)
+        .order_by("display_order", "name")
+        .values_list("name", flat=True)
+    )
+    if items:
+        return items
+    return [choice[0] for choice in Ticket.Classification.choices]
+
+
+def get_allowed_statuses_for_department(department: Department) -> list[str]:
+    """Retorna os status específicos do departamento seguidos pelos status universais."""
+    dept_statuses = list(
+        DepartmentStatus.objects.filter(department=department, is_active=True)
+        .order_by("display_order", "name")
+        .values_list("name", flat=True)
+    )
+    ordered: list[str] = []
+    seen: set[str] = set()
+    for item in [*Ticket.UNIVERSAL_STATUSES[:3], *dept_statuses, Ticket.Status.CANCELED]:
+        clean = (item or "").strip()
+        if clean and clean.lower() not in seen:
+            seen.add(clean.lower())
+            ordered.append(clean)
+    return ordered
 
 
 def generate_next_protocol() -> str:
@@ -71,6 +118,7 @@ def create_ticket(
     """Abre um novo chamado com status Aberto, sem responsável e protocolo único."""
     protocol = generate_next_protocol()
     clean_bdesk = (bdesk_ticket or "").strip()
+    clean_classification = (classification or "").strip()
 
     ticket = Ticket.objects.create(
         protocol=protocol,
@@ -80,7 +128,7 @@ def create_ticket(
         contact_email=contact_email.strip().lower(),
         contact_info=contact_info.strip(),
         solver_department=solver_department,
-        classification=classification,
+        classification=clean_classification,
         priority=priority,
         subject=subject.strip(),
         description=description.strip(),
@@ -100,7 +148,7 @@ def create_ticket(
         metadata={
             "protocol": protocol,
             "solver_department": solver_department.name,
-            "classification": classification,
+            "classification": clean_classification,
             "priority": priority,
             "bdesk_ticket": clean_bdesk,
         },
@@ -112,6 +160,8 @@ def create_ticket(
 def assign_ticket_to_user(*, ticket: Ticket, actor: User) -> Ticket:
     """Atribui ou assume o chamado para o usuário logado mantendo o status intacto."""
     ticket = Ticket.objects.select_related("assignee").get(pk=ticket.pk)
+    if ticket.is_deleted:
+        raise TicketRuleError("Este chamado foi excluído.")
     if ticket.is_closed:
         raise TicketRuleError("Chamado encerrado — atribuição bloqueada.")
     if ticket.assignee_id == actor.id:
@@ -142,21 +192,24 @@ def assign_ticket_to_user(*, ticket: Ticket, actor: User) -> Ticket:
 @transaction.atomic
 def change_ticket_status(*, ticket: Ticket, actor: User, new_status: str) -> Ticket:
     """Altera o status apenas se o chamado não estiver encerrado e pertencer ao ator."""
-    ticket = Ticket.objects.get(pk=ticket.pk)
+    ticket = Ticket.objects.select_related("solver_department").get(pk=ticket.pk)
+    if ticket.is_deleted:
+        raise TicketRuleError("Este chamado foi excluído.")
     if ticket.is_closed:
         raise TicketRuleError("Chamado encerrado: o status não pode mais ser alterado.")
     if ticket.assignee_id != actor.id:
         raise TicketPermissionError("Apenas o responsável atribuído pode alterar o status.")
 
-    valid_statuses = {choice[0] for choice in Ticket.Status.choices}
-    if new_status not in valid_statuses:
-        raise TicketRuleError("Status informado é inválido.")
+    clean_status = (new_status or "").strip()
+    allowed_statuses = get_allowed_statuses_for_department(ticket.solver_department)
+    if clean_status not in allowed_statuses:
+        raise TicketRuleError("Status informado não é permitido para o departamento atual.")
 
     old_status = ticket.status
-    if old_status == new_status:
+    if old_status == clean_status:
         return ticket
 
-    ticket.status = new_status
+    ticket.status = clean_status
     ticket.save(update_fields=["status", "updated_at"])
 
     TicketEvent.objects.create(
@@ -164,8 +217,8 @@ def change_ticket_status(*, ticket: Ticket, actor: User, new_status: str) -> Tic
         event_type=TicketEvent.EventType.STATUS,
         actor=actor,
         actor_name=actor.name,
-        message=f'Status alterado de "{old_status}" para "{new_status}".',
-        metadata={"from_status": old_status, "to_status": new_status},
+        message=f'Status alterado de "{old_status}" para "{clean_status}".',
+        metadata={"from_status": old_status, "to_status": clean_status},
     )
     return ticket
 
@@ -174,6 +227,8 @@ def change_ticket_status(*, ticket: Ticket, actor: User, new_status: str) -> Tic
 def update_bdesk_ticket(*, ticket: Ticket, actor: User, bdesk_ticket: str) -> tuple[Ticket, bool]:
     """Atualiza o Ticket Bdesk enquanto o chamado não estiver encerrado."""
     ticket = Ticket.objects.get(pk=ticket.pk)
+    if ticket.is_deleted:
+        raise TicketRuleError("Este chamado foi excluído.")
     if ticket.is_closed:
         raise TicketRuleError("Chamado encerrado: o Ticket Bdesk não pode mais ser editado.")
 
@@ -203,53 +258,135 @@ def update_bdesk_ticket(*, ticket: Ticket, actor: User, bdesk_ticket: str) -> tu
     return ticket, True
 
 
-def _process_uploaded_image(uploaded_file) -> tuple[ContentFile, str, str, int]:
-    """Valida e redimensiona/otimiza imagem com Pillow antes de gravar em disco."""
-    if uploaded_file.size and uploaded_file.size > MAX_IMAGE_BYTES:
+@transaction.atomic
+def update_ticket_details(
+    *,
+    ticket: Ticket,
+    actor: User,
+    client_code: str,
+    designator: str,
+    contact_email: str,
+    contact_info: str,
+    classification: str,
+) -> tuple[Ticket, bool]:
+    """Edita dados cadastrais do chamado após abertura enquanto não estiver encerrado."""
+    ticket = Ticket.objects.get(pk=ticket.pk)
+    if ticket.is_deleted:
+        raise TicketRuleError("Este chamado foi excluído.")
+    if ticket.is_closed:
+        raise TicketRuleError("Chamado encerrado: os dados do chamado não podem mais ser editados.")
+
+    new_values = {
+        "client_code": (client_code or "").strip(),
+        "designator": (designator or "").strip(),
+        "contact_email": (contact_email or "").strip().lower(),
+        "contact_info": (contact_info or "").strip(),
+        "classification": (classification or "").strip(),
+    }
+
+    labels = {
+        "client_code": "Código Cliente",
+        "designator": "Designador",
+        "contact_email": "E-mail",
+        "contact_info": "Contato",
+        "classification": "Classificação",
+    }
+
+    changes: dict[str, dict[str, str]] = {}
+    diff_lines: list[str] = []
+
+    for field, new_val in new_values.items():
+        if not new_val:
+            raise TicketRuleError(f'O campo "{labels[field]}" não pode ficar vazio.')
+        old_val = (getattr(ticket, field) or "").strip()
+        if old_val != new_val:
+            changes[field] = {"from": old_val, "to": new_val}
+            diff_lines.append(f'{labels[field]}: "{old_val}" → "{new_val}"')
+            setattr(ticket, field, new_val)
+
+    if not changes:
+        return ticket, False
+
+    ticket.save(update_fields=[*changes.keys(), "updated_at"])
+
+    TicketEvent.objects.create(
+        ticket=ticket,
+        event_type=TicketEvent.EventType.UPDATED,
+        actor=actor,
+        actor_name=actor.name,
+        message="Dados do chamado editados: " + "; ".join(diff_lines) + ".",
+        metadata={"changes": changes},
+    )
+    return ticket, True
+
+
+def _process_uploaded_file(uploaded_file) -> tuple[ContentFile, str, str, int]:
+    """Valida qualquer arquivo (até 10 MB); otimiza imagens raster com Pillow."""
+    original_name = Path(uploaded_file.name or "anexo").name[:255]
+    ext = Path(original_name).suffix.lower()
+
+    if ext in BLOCKED_EXTENSIONS:
         raise TicketRuleError(
-            f'A imagem "{uploaded_file.name}" excede o limite de 5 MB.'
+            f'O tipo de arquivo "{ext}" não é permitido por motivos de segurança.'
+        )
+
+    if uploaded_file.size and uploaded_file.size > MAX_FILE_BYTES:
+        raise TicketRuleError(
+            f'O arquivo "{original_name}" excede o limite de 10 MB.'
         )
 
     raw_bytes = uploaded_file.read()
-    if len(raw_bytes) > MAX_IMAGE_BYTES:
+    if not raw_bytes:
+        raise TicketRuleError(f'O arquivo "{original_name}" está vazio.')
+    if len(raw_bytes) > MAX_FILE_BYTES:
         raise TicketRuleError(
-            f'A imagem "{uploaded_file.name}" excede o limite de 5 MB.'
+            f'O arquivo "{original_name}" excede o limite de 10 MB.'
         )
 
-    try:
-        with Image.open(BytesIO(raw_bytes)) as img:
-            img.verify()
-        with Image.open(BytesIO(raw_bytes)) as img:
-            img = ImageOps.exif_transpose(img)
-            width, height = img.size
-            if width > MAX_IMAGE_DIMENSION or height > MAX_IMAGE_DIMENSION:
-                img.thumbnail((MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION), Image.Resampling.LANCZOS)
+    raw_content_type = (getattr(uploaded_file, "content_type", "") or "").lower().split(";")[0].strip()
+    guessed_type, _ = mimetypes.guess_type(original_name)
+    detected_type = raw_content_type or (guessed_type or "application/octet-stream").lower()
 
-            has_alpha = img.mode in ("RGBA", "LA") or (
-                img.mode == "P" and "transparency" in img.info
-            )
-            out_buffer = BytesIO()
-            if has_alpha:
-                if img.mode != "RGBA":
-                    img = img.convert("RGBA")
-                img.save(out_buffer, format="PNG", optimize=True)
-                ext = ".png"
-                content_type = "image/png"
-            else:
-                if img.mode != "RGB":
-                    img = img.convert("RGB")
-                img.save(out_buffer, format="JPEG", quality=85, optimize=True)
-                ext = ".jpg"
-                content_type = "image/jpeg"
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise TicketRuleError(
-            f'O arquivo "{uploaded_file.name}" não é uma imagem válida (PNG, JPG, WEBP ou GIF).'
-        ) from exc
+    # Imagens raster (PNG/JPG/WEBP/GIF/BMP) são validadas e otimizadas pelo Pillow
+    if detected_type in SAFE_INLINE_IMAGE_TYPES or ext in {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}:
+        try:
+            with Image.open(BytesIO(raw_bytes)) as img:
+                img.verify()
+            with Image.open(BytesIO(raw_bytes)) as img:
+                img = ImageOps.exif_transpose(img)
+                width, height = img.size
+                if width > MAX_IMAGE_DIMENSION or height > MAX_IMAGE_DIMENSION:
+                    img.thumbnail((MAX_IMAGE_DIMENSION, MAX_IMAGE_DIMENSION), Image.Resampling.LANCZOS)
 
-    optimized_bytes = out_buffer.getvalue()
-    original_name = Path(uploaded_file.name or f"anexo{ext}").name[:255]
-    storage_name = f"{uuid4().hex}{ext}"
-    return ContentFile(optimized_bytes, name=storage_name), original_name, content_type, len(optimized_bytes)
+                has_alpha = img.mode in ("RGBA", "LA") or (
+                    img.mode == "P" and "transparency" in img.info
+                )
+                out_buffer = BytesIO()
+                if has_alpha:
+                    if img.mode != "RGBA":
+                        img = img.convert("RGBA")
+                    img.save(out_buffer, format="PNG", optimize=True)
+                    out_ext = ".png"
+                    out_ct = "image/png"
+                else:
+                    if img.mode != "RGB":
+                        img = img.convert("RGB")
+                    img.save(out_buffer, format="JPEG", quality=85, optimize=True)
+                    out_ext = ".jpg"
+                    out_ct = "image/jpeg"
+
+            optimized_bytes = out_buffer.getvalue()
+            storage_name = f"{uuid4().hex}{out_ext}"
+            return ContentFile(optimized_bytes, name=storage_name), original_name, out_ct, len(optimized_bytes)
+        except (UnidentifiedImageError, OSError, ValueError) as exc:
+            raise TicketRuleError(
+                f'O arquivo "{original_name}" parece ser uma imagem corrompida ou inválida.'
+            ) from exc
+
+    # Documentos e demais arquivos (PDF, DOC, DOCX, XLS, XLSX, TXT, CSV, ZIP, etc.)
+    safe_ext = ext if (ext and len(ext) <= 10 and ext[1:].isalnum()) else ".bin"
+    storage_name = f"{uuid4().hex}{safe_ext}"
+    return ContentFile(raw_bytes, name=storage_name), original_name, detected_type[:120], len(raw_bytes)
 
 
 @transaction.atomic
@@ -260,8 +397,10 @@ def add_ticket_note(
     text: str,
     uploaded_files: list | None = None,
 ) -> TicketEvent:
-    """Inclui anotação com até 4 imagens apenas pelo responsável atribuído e chamado aberto."""
+    """Inclui anotação com até 4 arquivos de qualquer tipo permitido pelo responsável atribuído."""
     ticket = Ticket.objects.get(pk=ticket.pk)
+    if ticket.is_deleted:
+        raise TicketRuleError("Este chamado foi excluído.")
     if ticket.is_closed:
         raise TicketRuleError("Este chamado já foi encerrado e não aceita novas anotações.")
     if ticket.assignee_id != actor.id:
@@ -271,11 +410,11 @@ def add_ticket_note(
     files = [f for f in (uploaded_files or []) if f]
 
     if not clean_text and not files:
-        raise TicketRuleError("Escreva uma anotação ou anexe pelo menos uma imagem antes de salvar.")
-    if len(files) > MAX_NOTE_IMAGES:
-        raise TicketRuleError(f"Limite máximo de {MAX_NOTE_IMAGES} imagens por anotação.")
+        raise TicketRuleError("Escreva uma anotação ou anexe pelo menos um arquivo antes de salvar.")
+    if len(files) > MAX_NOTE_FILES:
+        raise TicketRuleError(f"Limite máximo de {MAX_NOTE_FILES} arquivos por anotação.")
 
-    processed_images = [_process_uploaded_image(f) for f in files]
+    processed_files = [_process_uploaded_file(f) for f in files]
 
     event = TicketEvent.objects.create(
         ticket=ticket,
@@ -283,10 +422,10 @@ def add_ticket_note(
         actor=actor,
         actor_name=actor.name,
         message=clean_text,
-        metadata={"attachments_count": len(processed_images)},
+        metadata={"attachments_count": len(processed_files)},
     )
 
-    for content_file, original_name, content_type, size_bytes in processed_images:
+    for content_file, original_name, content_type, size_bytes in processed_files:
         TicketAttachment.objects.create(
             event=event,
             file=content_file,
@@ -308,6 +447,8 @@ def transfer_ticket_department(
 ) -> Ticket:
     """Transfere departamento (exige responsável atual e permissão do responsável ou admin)."""
     ticket = Ticket.objects.select_related("solver_department", "assignee").get(pk=ticket.pk)
+    if ticket.is_deleted:
+        raise TicketRuleError("Este chamado foi excluído.")
     if ticket.is_closed:
         raise TicketRuleError("Este chamado está encerrado e não pode ser transferido.")
     if not ticket.assignee_id:
@@ -358,6 +499,8 @@ def close_ticket(
 ) -> Ticket:
     """Encerra permanentemente o chamado exigindo responsável, data de normalização e classificação válida."""
     ticket = Ticket.objects.select_related("solver_department", "assignee").get(pk=ticket.pk)
+    if ticket.is_deleted:
+        raise TicketRuleError("Este chamado foi excluído.")
     if ticket.is_closed:
         raise TicketRuleError("Este chamado já foi encerrado.")
     if not ticket.assignee_id:
@@ -414,5 +557,31 @@ def close_ticket(
             "normalization_at": norm_str,
             "closure_classification": closure_classification.name,
         },
+    )
+    return ticket
+
+
+@transaction.atomic
+def soft_delete_ticket(*, ticket: Ticket, actor: User) -> Ticket:
+    """Exclui logicamente (soft-delete) um chamado — permitido exclusivamente para Administrador."""
+    if not actor.is_admin:
+        raise TicketPermissionError("Apenas administradores podem excluir chamados.")
+
+    ticket = Ticket.objects.get(pk=ticket.pk)
+    if ticket.is_deleted:
+        raise TicketRuleError("Este chamado já foi excluído.")
+
+    ticket.is_deleted = True
+    ticket.deleted_at = timezone.now()
+    ticket.deleted_by = actor
+    ticket.save(update_fields=["is_deleted", "deleted_at", "deleted_by", "updated_at"])
+
+    TicketEvent.objects.create(
+        ticket=ticket,
+        event_type=TicketEvent.EventType.DELETED,
+        actor=actor,
+        actor_name=actor.name,
+        message=f"Chamado {ticket.protocol} excluído da fila por {actor.name}.",
+        metadata={"protocol": ticket.protocol},
     )
     return ticket

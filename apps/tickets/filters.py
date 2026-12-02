@@ -1,23 +1,46 @@
+from datetime import date
+
 from django.db.models import Count, Q, QuerySet
 
 from apps.accounts.models import User
 
 from .models import Ticket
 
+OPEN_STATUS_FILTER = Q(is_closed=False) & (Q(status=Ticket.Status.OPEN) | Q(status__istartswith="EM ABERTO"))
+DONE_STATUS_FILTER = Q(is_closed=True) | Q(status=Ticket.Status.DONE)
+CANCELED_STATUS_FILTER = Q(is_closed=False) & Q(status=Ticket.Status.CANCELED)
+IN_PROGRESS_STATUS_FILTER = (
+    Q(is_closed=False)
+    & ~Q(status=Ticket.Status.OPEN)
+    & ~Q(status__istartswith="EM ABERTO")
+    & ~Q(status=Ticket.Status.DONE)
+    & ~Q(status=Ticket.Status.CANCELED)
+)
+
+
+def _parse_iso_date(raw: str) -> date | None:
+    val = (raw or "").strip()
+    if not val:
+        return None
+    try:
+        return date.fromisoformat(val)
+    except ValueError:
+        return None
+
 
 def get_kpi_counts() -> dict[str, int]:
-    """Retorna os totais globais dos cards KPI em uma única consulta agregada."""
-    return Ticket.objects.aggregate(
+    """Retorna os totais globais dos cards KPI considerando apenas chamados não excluídos."""
+    return Ticket.objects.filter(is_deleted=False).aggregate(
         total=Count("id"),
-        open=Count("id", filter=Q(status=Ticket.Status.OPEN)),
-        in_progress=Count("id", filter=Q(status=Ticket.Status.IN_PROGRESS)),
-        done=Count("id", filter=Q(status=Ticket.Status.DONE)),
+        open=Count("id", filter=OPEN_STATUS_FILTER),
+        in_progress=Count("id", filter=IN_PROGRESS_STATUS_FILTER),
+        done=Count("id", filter=DONE_STATUS_FILTER),
     )
 
 
 def filter_tickets_queryset(params, user: User) -> QuerySet[Ticket]:
-    """Aplica todos os filtros da fila de chamados mantendo otimização de joins."""
-    qs = Ticket.objects.select_related(
+    """Aplica todos os filtros e ordenação da fila de chamados mantendo joins otimizados."""
+    qs = Ticket.objects.filter(is_deleted=False).select_related(
         "solver_department",
         "assignee",
         "created_by",
@@ -42,7 +65,13 @@ def filter_tickets_queryset(params, user: User) -> QuerySet[Ticket]:
         )
 
     status = (params.get("status") or "ALL").strip()
-    if status and status != "ALL":
+    if status == "__GROUP_OPEN__":
+        qs = qs.filter(OPEN_STATUS_FILTER)
+    elif status == "__GROUP_PROGRESS__":
+        qs = qs.filter(IN_PROGRESS_STATUS_FILTER)
+    elif status == "__GROUP_DONE__":
+        qs = qs.filter(DONE_STATUS_FILTER)
+    elif status and status != "ALL":
         qs = qs.filter(status=status)
 
     priority = (params.get("priority") or "ALL").strip()
@@ -78,5 +107,19 @@ def filter_tickets_queryset(params, user: User) -> QuerySet[Ticket]:
         qs = qs.filter(bdesk_ticket="")
     elif bdesk and bdesk != "ALL":
         qs = qs.filter(bdesk_ticket=bdesk)
+
+    date_from = _parse_iso_date(params.get("date_from") or "")
+    if date_from:
+        qs = qs.filter(created_at__date__gte=date_from)
+
+    date_to = _parse_iso_date(params.get("date_to") or "")
+    if date_to:
+        qs = qs.filter(created_at__date__lte=date_to)
+
+    sort_order = (params.get("sort") or "newest").strip()
+    if sort_order == "oldest":
+        qs = qs.order_by("created_at", "id")
+    else:
+        qs = qs.order_by("-created_at", "-id")
 
     return qs

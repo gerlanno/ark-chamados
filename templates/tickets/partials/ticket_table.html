@@ -17,13 +17,14 @@
     <table class="min-w-full divide-y divide-slate-200 text-left">
       <thead class="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
         <tr>
-          <th class="px-6 py-3.5">Protocolo / Bdesk</th>
-          <th class="px-6 py-3.5">Código Cliente / Designador</th>
-          <th class="px-6 py-3.5">Assunto & Classificação</th>
-          <th class="px-6 py-3.5">Contato / Depto Solucionador</th>
-          <th class="px-6 py-3.5">Responsável</th>
-          <th class="px-6 py-3.5">Prioridade</th>
-          <th class="px-6 py-3.5">Status</th>
+          <th class="px-5 py-3.5">Protocolo / Bdesk</th>
+          <th class="px-5 py-3.5">Código Cliente / Designador</th>
+          <th class="px-5 py-3.5">Assunto & Classificação</th>
+          <th class="px-5 py-3.5">Contato / Depto Solucionador</th>
+          <th class="px-5 py-3.5">Responsável</th>
+          <th class="px-5 py-3.5">Prioridade</th>
+          <th class="px-5 py-3.5">Tempo Aberto</th>
+          <th class="px-5 py-3.5">Status</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-100 text-sm">
@@ -34,7 +35,7 @@
           hx-swap="innerHTML"
           class="ticket-row cursor-pointer hover:bg-brand-50/40 transition"
         >
-          <td class="px-6 py-4 whitespace-nowrap">
+          <td class="px-5 py-4 whitespace-nowrap">
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-800">
                 {{ t.protocol }}
@@ -47,11 +48,11 @@
             </div>
             <div class="mt-1 text-[11px] text-slate-400">{{ t.created_at|date:"d/m/Y H:i" }}</div>
           </td>
-          <td class="px-6 py-4 whitespace-nowrap">
+          <td class="px-5 py-4 whitespace-nowrap">
             <div class="text-sm font-semibold text-slate-900">{{ t.client_code }}</div>
             <div class="text-xs text-slate-500">Designador: {{ t.designator }}</div>
           </td>
-          <td class="px-6 py-4">
+          <td class="px-5 py-4">
             <div class="font-semibold text-slate-900">
               {{ t.subject }}
               {% if t.is_closed %}
@@ -60,24 +61,28 @@
             </div>
             <div class="text-xs text-slate-500">{{ t.classification }}</div>
           </td>
-          <td class="px-6 py-4 whitespace-nowrap">
+          <td class="px-5 py-4 whitespace-nowrap">
             <div class="text-sm font-medium text-slate-800">{{ t.contact_info }}</div>
             <div class="text-xs text-slate-500">{{ t.solver_department.name }}</div>
           </td>
-          <td class="px-6 py-4 whitespace-nowrap">
+          <td class="px-5 py-4 whitespace-nowrap">
             {% if t.assignee %}
             <span class="text-sm font-medium text-slate-800">{{ t.assignee.name }}</span>
             {% else %}
             <span class="text-sm font-medium text-slate-400 italic">Não atribuído</span>
             {% endif %}
           </td>
-          <td class="px-6 py-4 whitespace-nowrap">
+          <td class="px-5 py-4 whitespace-nowrap">
             <span class="rounded-full px-2.5 py-1 text-xs font-semibold {% if t.priority == 'Alta' %}bg-rose-50 text-rose-700 border border-rose-200{% elif t.priority == 'Média' %}bg-amber-50 text-amber-700 border border-amber-200{% else %}bg-slate-100 text-slate-700 border border-slate-200{% endif %}">
               {{ t.priority }}
             </span>
           </td>
-          <td class="px-6 py-4 whitespace-nowrap">
-            <span class="rounded-full px-2.5 py-1 text-xs font-semibold {% if t.status == 'Aberto' %}bg-sky-50 text-sky-700 border border-sky-200{% elif t.status == 'Em Andamento' %}bg-amber-50 text-amber-700 border border-amber-200{% else %}bg-emerald-50 text-emerald-700 border border-emerald-200{% endif %}">
+          <td class="px-5 py-4 whitespace-nowrap">
+            <div class="font-mono text-xs font-semibold text-slate-800">{{ t.open_duration_display }}</div>
+            <div class="text-[10px] text-slate-400">{% if t.is_closed %}Total até encerrar{% else %}Em aberto{% endif %}</div>
+          </td>
+          <td class="px-5 py-4 whitespace-nowrap">
+            <span class="inline-block max-w-[14rem] truncate rounded-full px-2.5 py-1 text-xs font-semibold {% if t.status_badge_kind == 'open' %}bg-sky-50 text-sky-700 border border-sky-200{% elif t.status_badge_kind == 'done' %}bg-emerald-50 text-emerald-700 border border-emerald-200{% elif t.status_badge_kind == 'canceled' %}bg-rose-50 text-rose-700 border border-rose-200{% else %}bg-amber-50 text-amber-700 border border-amber-200{% endif %}" title="{{ t.status }}">
               {{ t.status }}
             </span>
           </td>

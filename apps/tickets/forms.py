@@ -17,7 +17,7 @@ class NewTicketForm(forms.Form):
         queryset=Department.objects.filter(is_active=True),
         empty_label="Selecione um departamento...",
     )
-    classification = forms.ChoiceField(label="Classificação", choices=Ticket.Classification.choices)
+    classification = forms.CharField(label="Classificação", max_length=200)
     priority = forms.ChoiceField(label="Prioridade", choices=Ticket.Priority.choices)
     subject = forms.CharField(label="Assunto", max_length=200)
     description = forms.CharField(label="Descrição", widget=forms.Textarea)
@@ -37,11 +37,42 @@ class NewTicketForm(forms.Form):
     def clean_contact_info(self):
         return self.cleaned_data["contact_info"].strip()
 
+    def clean_classification(self):
+        val = self.cleaned_data["classification"].strip()
+        if not val:
+            raise forms.ValidationError("Selecione a classificação do chamado.")
+        return val
+
     def clean_subject(self):
         return self.cleaned_data["subject"].strip()
 
     def clean_description(self):
         return self.cleaned_data["description"].strip()
+
+
+class EditTicketDetailsForm(forms.Form):
+    """Formulário de edição dos dados cadastrais do chamado após abertura."""
+
+    client_code = forms.CharField(label="Código Cliente", max_length=60)
+    designator = forms.CharField(label="Designador", max_length=80)
+    contact_email = forms.EmailField(label="E-mail")
+    contact_info = forms.CharField(label="Contato", max_length=160)
+    classification = forms.CharField(label="Classificação", max_length=200)
+
+    def clean_client_code(self):
+        return self.cleaned_data["client_code"].strip()
+
+    def clean_designator(self):
+        return self.cleaned_data["designator"].strip()
+
+    def clean_contact_email(self):
+        return self.cleaned_data["contact_email"].strip().lower()
+
+    def clean_contact_info(self):
+        return self.cleaned_data["contact_info"].strip()
+
+    def clean_classification(self):
+        return self.cleaned_data["classification"].strip()
 
 
 class CloseTicketForm(forms.Form):

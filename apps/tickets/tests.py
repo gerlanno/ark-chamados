@@ -6,6 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO, StringIO
 from pathlib import Path
 
+from datetime import timedelta
+
 from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
@@ -17,7 +19,15 @@ from PIL import Image
 
 from apps.accounts.models import User
 
-from .models import ClosureClassification, Department, Ticket, TicketAttachment, TicketEvent
+from .models import (
+    ClosureClassification,
+    Department,
+    DepartmentStatus,
+    OpeningClassification,
+    Ticket,
+    TicketAttachment,
+    TicketEvent,
+)
 from .services import (
     TicketPermissionError,
     TicketRuleError,
@@ -26,8 +36,12 @@ from .services import (
     change_ticket_status,
     close_ticket,
     create_ticket,
+    get_allowed_opening_classifications,
+    get_allowed_statuses_for_department,
+    soft_delete_ticket,
     transfer_ticket_department,
     update_bdesk_ticket,
+    update_ticket_details,
 )
 
 
@@ -59,6 +73,12 @@ class SeedAndTicketWorkflowTests(TestCase):
             name="Bruno Costa",
             password="user123",
         )
+        self.manager = User.objects.create_user(
+            email="gestor@ark.com",
+            name="Darlan Gestor",
+            password="user123",
+            role=User.Role.MANAGER,
+        )
         self.dept_n1 = Department.objects.get(name="SUPORTE N1")
         self.dept_n2 = Department.objects.get(name="SUPORTE N2")
 
@@ -83,8 +103,10 @@ class SeedAndTicketWorkflowTests(TestCase):
         )
 
     def test_seed_migration_loaded_all_official_departments_and_closures(self):
-        self.assertEqual(Department.objects.count(), 14)
-        self.assertEqual(ClosureClassification.objects.count(), 129)
+        self.assertEqual(Department.objects.count(), 58)
+        self.assertEqual(OpeningClassification.objects.count(), 482)
+        self.assertEqual(ClosureClassification.objects.count(), 427)
+        self.assertEqual(DepartmentStatus.objects.count(), 279)
 
     def test_ticket_creation_protocol_format_and_audit_immutability(self):
         t1 = self._create_sample_ticket()
@@ -221,38 +243,57 @@ class SeedAndTicketWorkflowTests(TestCase):
         ticket = self._create_sample_ticket(actor=self.user_a)
         ticket = assign_ticket_to_user(ticket=ticket, actor=self.user_a)
 
-        # Limite de 4 imagens
+        # Limite de 4 arquivos por anotação
         too_many = [_make_test_image(f"img{i}.png") for i in range(5)]
         with self.assertRaises(TicketRuleError):
             add_ticket_note(ticket=ticket, actor=self.user_a, text="Teste", uploaded_files=too_many)
 
-        # Arquivo inválido rejeitado
-        invalid_file = SimpleUploadedFile("virus.txt", b"nao-eh-imagem", content_type="text/plain")
+        # Arquivo executável perigoso é rejeitado
+        blocked_file = SimpleUploadedFile(
+            "instalador.exe",
+            b"MZ-fake-binary",
+            content_type="application/x-msdownload",
+        )
         with self.assertRaises(TicketRuleError):
-            add_ticket_note(ticket=ticket, actor=self.user_a, text="Teste", uploaded_files=[invalid_file])
+            add_ticket_note(ticket=ticket, actor=self.user_a, text="Teste", uploaded_files=[blocked_file])
 
-        # Upload válido de 2 imagens
+        # Upload válido de imagem + PDF
+        pdf_file = SimpleUploadedFile(
+            "relatorio.pdf",
+            b"%PDF-1.4\n%fake-pdf-content\n",
+            content_type="application/pdf",
+        )
         event = add_ticket_note(
             ticket=ticket,
             actor=self.user_a,
             text="Evidência anexada",
-            uploaded_files=[_make_test_image("print1.png"), _make_test_image("print2.png", color="red")],
+            uploaded_files=[_make_test_image("print1.png"), pdf_file],
         )
-        attachments = list(event.attachments.all())
+        attachments = list(event.attachments.order_by("id"))
         self.assertEqual(len(attachments), 2)
+        self.assertTrue(attachments[0].is_image)
+        self.assertFalse(attachments[1].is_image)
 
-        url = reverse("tickets:attachment_serve", args=[attachments[0].id])
+        img_url = reverse("tickets:attachment_serve", args=[attachments[0].id])
+        pdf_url = reverse("tickets:attachment_serve", args=[attachments[1].id])
 
         # Usuário anônimo é redirecionado para login
-        anon_resp = self.client.get(url)
+        anon_resp = self.client.get(img_url)
         self.assertEqual(anon_resp.status_code, 302)
         self.assertIn(reverse("accounts:login"), anon_resp.url)
 
-        # Usuário autenticado acessa o arquivo com sucesso
+        # Usuário autenticado acessa imagem inline e PDF como download attachment
         self.client.force_login(self.user_b)
-        auth_resp = self.client.get(url)
-        self.assertEqual(auth_resp.status_code, 200)
-        for closer in list(getattr(auth_resp, "_resource_closers", [])):
+        auth_img = self.client.get(img_url)
+        self.assertEqual(auth_img.status_code, 200)
+        self.assertTrue(auth_img["Content-Disposition"].startswith("inline;"))
+        for closer in list(getattr(auth_img, "_resource_closers", [])):
+            closer()
+
+        auth_pdf = self.client.get(pdf_url)
+        self.assertEqual(auth_pdf.status_code, 200)
+        self.assertTrue(auth_pdf["Content-Disposition"].startswith("attachment;"))
+        for closer in list(getattr(auth_pdf, "_resource_closers", [])):
             closer()
 
     def test_filters_and_custom_csv_export(self):
@@ -263,7 +304,17 @@ class SeedAndTicketWorkflowTests(TestCase):
         # Atualiza subject para validar sanitização de CSV injection
         Ticket.objects.filter(pk=t1.pk).update(subject="=SUM(A1:A2) Queda crítica")
 
+        # Usuário comum não vê o botão e recebe 403 nos endpoints de exportação
         self.client.force_login(self.user_a)
+        dash_user_resp = self.client.get(reverse("tickets:dashboard"))
+        self.assertNotContains(dash_user_resp, 'id="openExportCsvBtn"')
+        self.assertEqual(self.client.get(reverse("tickets:export_csv_modal")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("tickets:export_csv")).status_code, 403)
+
+        # Administrador vê o botão e exporta normalmente
+        self.client.force_login(self.admin)
+        dash_admin_resp = self.client.get(reverse("tickets:dashboard"))
+        self.assertContains(dash_admin_resp, 'id="openExportCsvBtn"')
 
         # Modal de exportação mostra contagem filtrada
         modal_resp = self.client.get(
@@ -481,6 +532,230 @@ class SeedAndTicketWorkflowTests(TestCase):
             rows = bkp_conn.execute("SELECT name FROM demo;").fetchall()
             bkp_conn.close()
             self.assertEqual(rows, [("ark",)])
+
+    def test_dynamic_opening_classifications_and_department_statuses(self):
+        self.client.force_login(self.user_a)
+
+        dept_with_statuses = (
+            Department.objects.filter(department_statuses__is_active=True)
+            .distinct()
+            .first()
+        )
+        self.assertIsNotNone(dept_with_statuses)
+
+        allowed_open = get_allowed_opening_classifications(dept_with_statuses)
+        self.assertTrue(len(allowed_open) >= 1)
+
+        resp = self.client.get(
+            reverse("tickets:opening_classifications_partial"),
+            {"solver_department": dept_with_statuses.id},
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, allowed_open[0])
+
+        dept_specific_status = (
+            DepartmentStatus.objects.filter(department=dept_with_statuses, is_active=True)
+            .exclude(name__in=Ticket.UNIVERSAL_STATUSES)
+            .first()
+        )
+        self.assertIsNotNone(dept_specific_status)
+        self.assertIn(dept_specific_status.name, get_allowed_statuses_for_department(dept_with_statuses))
+
+        ticket = self._create_sample_ticket(actor=self.user_a, dept=dept_with_statuses)
+        ticket = assign_ticket_to_user(ticket=ticket, actor=self.user_a)
+        ticket = change_ticket_status(
+            ticket=ticket,
+            actor=self.user_a,
+            new_status=dept_specific_status.name,
+        )
+        self.assertEqual(ticket.status, dept_specific_status.name)
+
+        # Status exclusivo de outro departamento não permitido é recusado
+        with self.assertRaises(TicketRuleError):
+            change_ticket_status(
+                ticket=ticket,
+                actor=self.user_a,
+                new_status="__STATUS_INEXISTENTE_DEPARTAMENTO__",
+            )
+
+    def test_edit_ticket_details_after_opening_and_lock_when_closed(self):
+        self.client.force_login(self.user_b)
+        ticket = self._create_sample_ticket(actor=self.user_a, dept=self.dept_n1)
+
+        allowed_open = get_allowed_opening_classifications(self.dept_n1)
+        new_classification = allowed_open[-1] if allowed_open else "OUTROS"
+
+        edit_resp = self.client.post(
+            reverse("tickets:ticket_edit_details", args=[ticket.id]),
+            {
+                "client_code": "CLI-9999",
+                "designator": "DES-99999",
+                "contact_email": "novo.contato@alloha.com",
+                "contact_info": "Mariana - (11) 98888-7777",
+                "classification": new_classification,
+                "active_tab": "logs",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(edit_resp.status_code, 200)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.client_code, "CLI-9999")
+        self.assertEqual(ticket.designator, "DES-99999")
+        self.assertEqual(ticket.contact_email, "novo.contato@alloha.com")
+        self.assertEqual(ticket.contact_info, "Mariana - (11) 98888-7777")
+        self.assertEqual(ticket.classification, new_classification)
+        self.assertTrue(
+            ticket.events.filter(event_type=TicketEvent.EventType.UPDATED).exists()
+        )
+
+        # Após encerrar o chamado, edição de detalhes é bloqueada
+        ticket = assign_ticket_to_user(ticket=ticket, actor=self.user_a)
+        closure_n1 = ClosureClassification.objects.filter(department=self.dept_n1).first()
+        ticket = close_ticket(
+            ticket=ticket,
+            actor=self.user_a,
+            normalization_at=timezone.now(),
+            closure_classification=closure_n1,
+        )
+        with self.assertRaises(TicketRuleError):
+            update_ticket_details(
+                ticket=ticket,
+                actor=self.admin,
+                client_code="CLI-0000",
+                designator="DES-00000",
+                contact_email="bloqueado@alloha.com",
+                contact_info="Bloqueado",
+                classification=new_classification,
+            )
+
+    def test_soft_delete_ticket_admin_only(self):
+        ticket = self._create_sample_ticket(actor=self.user_a, dept=self.dept_n1)
+
+        # Usuário comum e Gestor não podem excluir chamados
+        with self.assertRaises(TicketPermissionError):
+            soft_delete_ticket(ticket=ticket, actor=self.user_a)
+        with self.assertRaises(TicketPermissionError):
+            soft_delete_ticket(ticket=ticket, actor=self.manager)
+
+        self.client.force_login(self.user_a)
+        self.assertEqual(
+            self.client.post(reverse("tickets:ticket_delete", args=[ticket.id])).status_code,
+            403,
+        )
+        self.client.force_login(self.manager)
+        self.assertEqual(
+            self.client.post(reverse("tickets:ticket_delete", args=[ticket.id])).status_code,
+            403,
+        )
+
+        # Administrador exclui com sucesso (soft delete)
+        self.client.force_login(self.admin)
+        del_resp = self.client.post(
+            reverse("tickets:ticket_delete", args=[ticket.id]),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(del_resp.status_code, 200)
+        ticket.refresh_from_db()
+        self.assertTrue(ticket.is_deleted)
+        self.assertEqual(ticket.deleted_by_id, self.admin.id)
+        self.assertIsNotNone(ticket.deleted_at)
+        self.assertTrue(ticket.events.filter(event_type=TicketEvent.EventType.DELETED).exists())
+
+        # Chamado excluído some da listagem, detalhe (404) e exportação CSV
+        list_resp = self.client.get(reverse("tickets:ticket_list"))
+        self.assertNotContains(list_resp, ticket.protocol)
+        self.assertEqual(
+            self.client.get(reverse("tickets:ticket_detail", args=[ticket.id])).status_code,
+            404,
+        )
+        csv_resp = self.client.get(
+            reverse("tickets:export_csv"),
+            {"delimiter": ";", "columns": ["protocol", "subject"]},
+        )
+        self.assertNotIn(ticket.protocol, csv_resp.content.decode("utf-8-sig"))
+
+    def test_date_range_filter_sorting_and_open_duration(self):
+        t_old = self._create_sample_ticket(actor=self.user_a, dept=self.dept_n1)
+        t_new = self._create_sample_ticket(actor=self.user_b, dept=self.dept_n2)
+
+        old_dt = timezone.now() - timedelta(days=5, hours=3)
+        new_dt = timezone.now() - timedelta(hours=2)
+        Ticket.objects.filter(pk=t_old.pk).update(created_at=old_dt)
+        Ticket.objects.filter(pk=t_new.pk).update(created_at=new_dt)
+
+        t_old.refresh_from_db()
+        self.assertIn("5d", t_old.open_duration_display)
+
+        self.client.force_login(self.admin)
+
+        # Filtro por data inicial / final
+        only_old_date = timezone.localtime(old_dt).strftime("%Y-%m-%d")
+        filtered_resp = self.client.get(
+            reverse("tickets:ticket_list"),
+            {"date_from": only_old_date, "date_to": only_old_date},
+        )
+        self.assertEqual(filtered_resp.status_code, 200)
+        self.assertContains(filtered_resp, t_old.protocol)
+        self.assertNotContains(filtered_resp, t_new.protocol)
+
+        # Ordenação mais antigos primeiro vs mais recentes primeiro
+        oldest_resp = self.client.get(reverse("tickets:ticket_list"), {"sort": "oldest"})
+        oldest_html = oldest_resp.content.decode("utf-8")
+        self.assertLess(oldest_html.index(t_old.protocol), oldest_html.index(t_new.protocol))
+
+        newest_resp = self.client.get(reverse("tickets:ticket_list"), {"sort": "newest"})
+        newest_html = newest_resp.content.decode("utf-8")
+        self.assertLess(newest_html.index(t_new.protocol), newest_html.index(t_old.protocol))
+
+        # Coluna Tempo Aberto exportada no CSV
+        csv_resp = self.client.get(
+            reverse("tickets:export_csv"),
+            {"delimiter": ";", "columns": ["protocol", "open_duration"]},
+        )
+        body = csv_resp.content.decode("utf-8-sig")
+        self.assertIn("Protocolo;Tempo Aberto", body)
+        self.assertIn(t_old.open_duration_display, body)
+
+    def test_overview_modal_permissions_and_sla_metrics(self):
+        t1 = self._create_sample_ticket(actor=self.user_a, dept=self.dept_n1)
+        t1 = assign_ticket_to_user(ticket=t1, actor=self.user_a)
+        closure_n1 = ClosureClassification.objects.filter(department=self.dept_n1).first()
+        t1 = close_ticket(
+            ticket=t1,
+            actor=self.user_a,
+            normalization_at=timezone.now(),
+            closure_classification=closure_n1,
+        )
+        # Garante SLA positivo mensurável (4 horas)
+        Ticket.objects.filter(pk=t1.pk).update(
+            created_at=timezone.now() - timedelta(hours=4),
+            closed_at=timezone.now(),
+        )
+        self._create_sample_ticket(actor=self.user_b, dept=self.dept_n2)
+
+        # Usuário comum não vê botão e recebe 403
+        self.client.force_login(self.user_a)
+        dash_user = self.client.get(reverse("tickets:dashboard"))
+        self.assertNotContains(dash_user, 'id="openOverviewBtn"')
+        self.assertEqual(self.client.get(reverse("tickets:overview_modal")).status_code, 403)
+
+        # Gestor vê botão e acessa Visão Geral com SLA
+        self.client.force_login(self.manager)
+        dash_mgr = self.client.get(reverse("tickets:dashboard"))
+        self.assertContains(dash_mgr, 'id="openOverviewBtn"')
+        overview_mgr = self.client.get(reverse("tickets:overview_modal"))
+        self.assertEqual(overview_mgr.status_code, 200)
+        self.assertContains(overview_mgr, "Visão Geral")
+        self.assertContains(overview_mgr, "SUPORTE N1")
+
+        # Administrador também acessa Visão Geral filtrando por departamento
+        self.client.force_login(self.admin)
+        overview_adm = self.client.get(
+            reverse("tickets:overview_modal"),
+            {"department": self.dept_n1.id},
+        )
+        self.assertEqual(overview_adm.status_code, 200)
+        self.assertContains(overview_adm, "SUPORTE N1")
 
 
 class ProtocolConcurrencyTests(TransactionTestCase):

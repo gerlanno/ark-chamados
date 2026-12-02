@@ -1,0 +1,197 @@
+<div id="overviewModal" class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4 overflow-y-auto">
+  <div class="w-full max-w-5xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-auto">
+    <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4 shrink-0">
+      <div>
+        <h3 class="text-base font-bold text-slate-900">Visão Geral &amp; SLA de Atendimento</h3>
+        <p class="text-xs text-slate-500">
+          Análise de volume e tempo entre abertura e encerramento
+          {% if analytics.selected_department %} — <strong>{{ analytics.selected_department.name }}</strong>{% else %} — <strong>Todos os departamentos</strong>{% endif %}
+        </p>
+      </div>
+      <button
+        type="button"
+        data-close-modal="overviewModalContainer"
+        class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+      >
+        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="p-6 space-y-6 overflow-y-auto custom-scroll">
+      <!-- Filtro analítico por departamento e período -->
+      <form
+        hx-get="{% url 'tickets:overview_modal' %}"
+        hx-target="#overviewModalContainer"
+        hx-swap="innerHTML"
+        hx-trigger="change"
+        class="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-12"
+      >
+        <div class="sm:col-span-6">
+          <label for="overviewDeptSelect" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+            Departamento Solucionador
+          </label>
+          <select
+            id="overviewDeptSelect"
+            name="department"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none"
+          >
+            <option value="">Todos os departamentos</option>
+            {% for dept in departments %}
+            <option value="{{ dept.id }}" {% if selected_dept_id == dept.id|stringformat:'s' %}selected{% endif %}>
+              {{ dept.name }}
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="sm:col-span-3">
+          <label for="overviewDateFrom" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+            Abertura (De)
+          </label>
+          <input
+            id="overviewDateFrom"
+            name="date_from"
+            type="date"
+            value="{{ analytics.date_from }}"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none"
+          />
+        </div>
+
+        <div class="sm:col-span-3">
+          <label for="overviewDateTo" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+            Abertura (Até)
+          </label>
+          <input
+            id="overviewDateTo"
+            name="date_to"
+            type="date"
+            value="{{ analytics.date_to }}"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none"
+          />
+        </div>
+      </form>
+
+      <!-- KPIs Analíticos -->
+      <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div class="rounded-xl border border-slate-200 bg-white p-4">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Total no Recorte</span>
+          <span class="mt-1.5 block text-2xl font-bold text-slate-900">{{ analytics.total }}</span>
+          <span class="mt-0.5 block text-[11px] text-slate-500">
+            {{ analytics.open_count }} abertos • {{ analytics.progress_count }} andamento
+          </span>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-white p-4">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Taxa de Resolução</span>
+          <span class="mt-1.5 block text-2xl font-bold text-emerald-600">{{ analytics.resolution_rate }}%</span>
+          <span class="mt-0.5 block text-[11px] text-slate-500">{{ analytics.done_count }} concluído(s)</span>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-white p-4">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">SLA Médio (Encerrados)</span>
+          <span class="mt-1.5 block font-mono text-2xl font-bold text-brand-700">{{ analytics.avg_sla }}</span>
+          <span class="mt-0.5 block text-[11px] text-slate-500">
+            Mediana: {{ analytics.med_sla }} ({{ analytics.closed_total }} encerrados)
+          </span>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 bg-white p-4">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">Tempo Médio em Aberto</span>
+          <span class="mt-1.5 block font-mono text-2xl font-bold text-amber-600">{{ analytics.avg_open_age }}</span>
+          <span class="mt-0.5 block text-[11px] text-slate-500">
+            Min: {{ analytics.min_sla }} • Máx: {{ analytics.max_sla }}
+          </span>
+        </div>
+      </div>
+
+      <!-- Distribuição por faixas de SLA -->
+      <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-600">
+            Distribuição do SLA (Abertura até Encerramento)
+          </span>
+          <span class="text-[11px] text-slate-400">{{ analytics.closed_total }} chamado(s) encerrado(s)</span>
+        </div>
+
+        {% if analytics.closed_total %}
+        <div class="space-y-2.5">
+          {% for b in analytics.bucket_rows %}
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-medium text-slate-700">{{ b.label }}</span>
+              <span class="font-mono font-semibold text-slate-800">{{ b.count }} ({{ b.pct }}%)</span>
+            </div>
+            <div class="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+              <div class="h-full rounded-full bg-brand-600 transition-all" style="width: {{ b.pct }}%"></div>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-xs text-slate-400">Ainda não há chamados encerrados neste filtro para calcular as faixas de SLA.</p>
+        {% endif %}
+      </div>
+
+      <!-- Tabela Analítica -->
+      <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
+        <div class="border-b border-slate-200 bg-slate-50/70 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">
+          {% if analytics.selected_department %}
+            Detalhamento por Classificação ({{ analytics.selected_department.name }})
+          {% else %}
+            Detalhamento por Departamento Solucionador
+          {% endif %}
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
+            <thead class="bg-slate-50/50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+              <tr>
+                {% if analytics.selected_department %}
+                <th class="px-4 py-2.5">Classificação</th>
+                <th class="px-4 py-2.5 text-right">Total</th>
+                <th class="px-4 py-2.5 text-right">Concluídos</th>
+                <th class="px-4 py-2.5 text-right">SLA Médio</th>
+                {% else %}
+                <th class="px-4 py-2.5">Departamento</th>
+                <th class="px-4 py-2.5 text-right">Total</th>
+                <th class="px-4 py-2.5 text-right">Abertos</th>
+                <th class="px-4 py-2.5 text-right">Andamento</th>
+                <th class="px-4 py-2.5 text-right">Concluídos</th>
+                <th class="px-4 py-2.5 text-right">SLA Médio</th>
+                {% endif %}
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              {% if analytics.selected_department %}
+                {% for row in analytics.classification_rows %}
+                <tr>
+                  <td class="px-4 py-2.5 font-medium text-slate-800">{{ row.name }}</td>
+                  <td class="px-4 py-2.5 text-right font-semibold text-slate-900">{{ row.total }}</td>
+                  <td class="px-4 py-2.5 text-right text-emerald-700 font-semibold">{{ row.done }}</td>
+                  <td class="px-4 py-2.5 text-right font-mono font-semibold text-brand-700">{{ row.avg_sla }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="4" class="px-4 py-6 text-center text-slate-400">Nenhum chamado encontrado neste departamento.</td></tr>
+                {% endfor %}
+              {% else %}
+                {% for row in analytics.department_rows %}
+                <tr>
+                  <td class="px-4 py-2.5 font-medium text-slate-800">{{ row.name }}</td>
+                  <td class="px-4 py-2.5 text-right font-semibold text-slate-900">{{ row.total }}</td>
+                  <td class="px-4 py-2.5 text-right text-sky-600 font-semibold">{{ row.open }}</td>
+                  <td class="px-4 py-2.5 text-right text-amber-600 font-semibold">{{ row.in_progress }}</td>
+                  <td class="px-4 py-2.5 text-right text-emerald-700 font-semibold">{{ row.done }}</td>
+                  <td class="px-4 py-2.5 text-right font-mono font-semibold text-brand-700">{{ row.avg_sla }}</td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="px-4 py-6 text-center text-slate-400">Nenhum chamado encontrado no período selecionado.</td></tr>
+                {% endfor %}
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

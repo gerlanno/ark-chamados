@@ -9,9 +9,9 @@
   <header class="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
     <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
       <div class="flex items-center gap-3">
-        <div class="h-10 w-10 overflow-hidden rounded-xl shadow-sm border border-slate-200 bg-[#0d1f4c] shrink-0">
+        <div class="h-10 w-10 overflow-hidden rounded-xl shadow-sm border border-slate-200 bg-[#17295E] shrink-0">
           <img
-            src="{% static 'img/logo-ark.jpg' %}"
+            src="{% static 'img/ark_logo_navy.svg' %}"
             alt="Logo ARK"
             class="h-full w-full object-cover"
           />
@@ -22,7 +22,7 @@
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2.5 sm:gap-3">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
         <button
           id="themeToggleBtn"
           type="button"
@@ -37,6 +37,22 @@
             <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
           </svg>
         </button>
+
+        {% if request.user.can_view_overview %}
+        <button
+          id="openOverviewBtn"
+          type="button"
+          hx-get="{% url 'tickets:overview_modal' %}"
+          hx-target="#overviewModalContainer"
+          hx-swap="innerHTML"
+          class="inline-flex items-center gap-2 rounded-xl border border-purple-200 bg-purple-50 px-3.5 py-2 text-sm font-semibold text-purple-700 hover:bg-purple-100 transition"
+        >
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+          </svg>
+          <span>Visão Geral</span>
+        </button>
+        {% endif %}
 
         {% if request.user.is_admin %}
         <button
@@ -53,6 +69,21 @@
           <span>Gerenciar Usuários</span>
         </button>
         {% endif %}
+
+        <button
+          id="openChangePasswordBtn"
+          type="button"
+          hx-get="{% url 'accounts:change_password_modal' %}"
+          hx-target="#passwordModalContainer"
+          hx-swap="innerHTML"
+          title="Alterar minha senha"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition"
+        >
+          <svg class="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+          </svg>
+          <span class="hidden sm:inline">Alterar Senha</span>
+        </button>
 
         <button
           id="openNewTicketBtn"
@@ -128,8 +159,11 @@
               class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
             >
               <option value="ALL" {% if filter_state.status == 'ALL' %}selected{% endif %}>Todos os status</option>
-              {% for val, label in statuses %}
-              <option value="{{ val }}" {% if filter_state.status == val %}selected{% endif %}>{{ label }}</option>
+              <option value="__GROUP_OPEN__" {% if filter_state.status == '__GROUP_OPEN__' %}selected{% endif %}>Em Aberto (todos)</option>
+              <option value="__GROUP_PROGRESS__" {% if filter_state.status == '__GROUP_PROGRESS__' %}selected{% endif %}>Em Andamento (todos)</option>
+              <option value="__GROUP_DONE__" {% if filter_state.status == '__GROUP_DONE__' %}selected{% endif %}>Concluídos / Encerrados</option>
+              {% for st in status_options %}
+              <option value="{{ st }}" {% if filter_state.status == st %}selected{% endif %}>{{ st }}</option>
               {% endfor %}
             </select>
           </div>
@@ -165,7 +199,7 @@
             </select>
           </div>
 
-          <div class="lg:col-span-2">
+          <div class="lg:col-span-3">
             <label for="classificationFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
               Classificação
             </label>
@@ -175,24 +209,66 @@
               class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
             >
               <option value="ALL" {% if filter_state.classification == 'ALL' %}selected{% endif %}>Todas</option>
-              {% for val, label in classifications %}
-              <option value="{{ val }}" {% if filter_state.classification == val %}selected{% endif %}>{{ label }}</option>
+              {% for cls_opt in classification_options %}
+              <option value="{{ cls_opt }}" {% if filter_state.classification == cls_opt %}selected{% endif %}>{{ cls_opt }}</option>
               {% endfor %}
             </select>
           </div>
 
-          <div class="lg:col-span-2">
+          <div class="lg:col-span-3">
             <label for="assigneeFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
               Responsável
             </label>
             {% include "tickets/partials/assignee_filter_select.html" %}
           </div>
 
-          <div class="lg:col-span-2">
+          <div class="lg:col-span-3">
             <label for="bdeskFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
               Ticket Bdesk
             </label>
             {% include "tickets/partials/bdesk_filter_select.html" %}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 pt-2 border-t border-slate-100">
+          <div class="lg:col-span-3">
+            <label for="dateFromFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Abertura (De)
+            </label>
+            <input
+              id="dateFromFilter"
+              name="date_from"
+              type="date"
+              value="{{ filter_state.date_from }}"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            />
+          </div>
+
+          <div class="lg:col-span-3">
+            <label for="dateToFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Abertura (Até)
+            </label>
+            <input
+              id="dateToFilter"
+              name="date_to"
+              type="date"
+              value="{{ filter_state.date_to }}"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            />
+          </div>
+
+          <div class="lg:col-span-3">
+            <label for="sortFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+              Ordenar por
+            </label>
+            <select
+              id="sortFilter"
+              name="sort"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            >
+              <option value="newest" {% if filter_state.sort != 'oldest' %}selected{% endif %}>Mais recentes primeiro</option>
+              <option value="oldest" {% if filter_state.sort == 'oldest' %}selected{% endif %}>Mais antigos primeiro</option>
+            </select>
           </div>
 
           <div class="lg:col-span-3 flex items-end gap-2">
@@ -203,6 +279,7 @@
             >
               Limpar filtros
             </button>
+            {% if request.user.is_admin %}
             <button
               id="openExportCsvBtn"
               type="button"
@@ -217,6 +294,7 @@
               </svg>
               <span>Exportar CSV</span>
             </button>
+            {% endif %}
           </div>
         </div>
       </form>
@@ -234,4 +312,6 @@
 <div id="detailModalContainer"></div>
 <div id="usersModalContainer"></div>
 <div id="exportModalContainer"></div>
+<div id="overviewModalContainer"></div>
+<div id="passwordModalContainer"></div>
 {% endblock %}

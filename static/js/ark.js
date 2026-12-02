@@ -1,6 +1,6 @@
 (function () {
   const THEME_KEY = 'ARK_theme_v1';
-  const MAX_NOTE_IMAGES = 4;
+  const MAX_NOTE_FILES = 4;
 
   let pendingConfirmFn = null;
   let pendingCancelFn = null;
@@ -185,6 +185,12 @@
     errEl.classList.remove('hidden');
   }
 
+  function formatBytes(bytes) {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    if (bytes >= 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+    return `${bytes} B`;
+  }
+
   function renderNotePendingImages() {
     const grid = document.getElementById('notePendingImagesGrid');
     const countLabel = document.getElementById('noteAttachmentsCount');
@@ -194,29 +200,48 @@
       grid.classList.add('hidden');
       grid.classList.remove('grid');
       grid.innerHTML = '';
-      countLabel.textContent = `Máx. ${MAX_NOTE_IMAGES} imagens por anotação`;
+      countLabel.textContent = `Máx. ${MAX_NOTE_FILES} arquivos (até 10 MB cada)`;
       return;
     }
 
-    countLabel.textContent = `${notePendingFiles.length} de ${MAX_NOTE_IMAGES} imagem(ns) anexada(s)`;
+    countLabel.textContent = `${notePendingFiles.length} de ${MAX_NOTE_FILES} arquivo(s) anexado(s)`;
     grid.classList.remove('hidden');
     grid.classList.add('grid');
     grid.innerHTML = '';
 
     notePendingFiles.forEach((file, idx) => {
-      const url = URL.createObjectURL(file);
       const card = document.createElement('div');
       card.className = 'group relative overflow-hidden rounded-xl border border-slate-200 bg-slate-50';
 
-      const img = document.createElement('img');
-      img.src = url;
-      img.alt = file.name || 'Imagem';
-      img.className = 'h-24 w-full object-cover cursor-zoom-in';
-      img.addEventListener('click', () => openImageLightbox(url, file.name));
+      const isImage = file.type && file.type.startsWith('image/');
+      if (isImage) {
+        const url = URL.createObjectURL(file);
+        const img = document.createElement('img');
+        img.src = url;
+        img.alt = file.name || 'Imagem';
+        img.className = 'h-24 w-full object-cover cursor-zoom-in';
+        img.addEventListener('click', () => openImageLightbox(url, file.name));
+        card.appendChild(img);
+      } else {
+        const docBox = document.createElement('div');
+        docBox.className = 'flex h-24 flex-col items-center justify-center bg-white px-2 text-center';
+        const ext = (file.name || '').includes('.')
+          ? file.name.split('.').pop().toUpperCase().slice(0, 6)
+          : 'ARQ';
+        const badge = document.createElement('span');
+        badge.className = 'rounded-md bg-brand-50 px-2 py-0.5 font-mono text-[10px] font-bold text-brand-700';
+        badge.textContent = ext;
+        const sizeEl = document.createElement('span');
+        sizeEl.className = 'mt-1 text-[10px] text-slate-400';
+        sizeEl.textContent = formatBytes(file.size || 0);
+        docBox.appendChild(badge);
+        docBox.appendChild(sizeEl);
+        card.appendChild(docBox);
+      }
 
       const rmBtn = document.createElement('button');
       rmBtn.type = 'button';
-      rmBtn.title = 'Remover imagem';
+      rmBtn.title = 'Remover arquivo';
       rmBtn.className =
         'absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-900/75 text-white hover:bg-rose-600 transition';
       rmBtn.innerHTML =
@@ -231,9 +256,8 @@
 
       const caption = document.createElement('div');
       caption.className = 'truncate px-2 py-1 text-[10px] font-medium text-slate-500';
-      caption.textContent = file.name || 'imagem.png';
+      caption.textContent = file.name || 'anexo';
 
-      card.appendChild(img);
       card.appendChild(rmBtn);
       card.appendChild(caption);
       grid.appendChild(card);
@@ -241,15 +265,15 @@
   }
 
   function addIncomingNoteFiles(fileList) {
-    const files = Array.from(fileList || []).filter((f) => f && f.type && f.type.startsWith('image/'));
+    const files = Array.from(fileList || []).filter((f) => f && f.size >= 0);
     if (files.length === 0) {
-      showNoteError('Selecione apenas arquivos de imagem (PNG, JPG, WEBP, GIF).');
+      showNoteError('Selecione pelo menos um arquivo válido.');
       return;
     }
 
-    const availableSlots = MAX_NOTE_IMAGES - notePendingFiles.length;
+    const availableSlots = MAX_NOTE_FILES - notePendingFiles.length;
     if (availableSlots <= 0) {
-      showNoteError(`Limite de ${MAX_NOTE_IMAGES} imagens por anotação atingido.`);
+      showNoteError(`Limite de ${MAX_NOTE_FILES} arquivos por anotação atingido.`);
       return;
     }
 
@@ -257,7 +281,7 @@
     const slice = files.slice(0, availableSlots);
     if (files.length > availableSlots) {
       showNoteError(
-        `Apenas ${availableSlots} imagem(ns) adicional(is) foram incluídas (limite de ${MAX_NOTE_IMAGES}).`
+        `Apenas ${availableSlots} arquivo(s) adicional(is) foram incluídos (limite de ${MAX_NOTE_FILES}).`
       );
     }
 
@@ -281,8 +305,22 @@
     }
   }
 
+  function toggleEditDetailsForm(forceOpen) {
+    const readView = document.getElementById('ticketDetailsReadView');
+    const editForm = document.getElementById('editDetailsForm');
+    const toggleBtn = document.getElementById('toggleEditDetailsBtn');
+    if (!readView || !editForm) return;
+
+    const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : editForm.classList.contains('hidden');
+    editForm.classList.toggle('hidden', !shouldOpen);
+    readView.classList.toggle('hidden', shouldOpen);
+    if (toggleBtn) {
+      const span = toggleBtn.querySelector('span');
+      if (span) span.textContent = shouldOpen ? 'Fechar edição' : 'Editar dados';
+    }
+  }
+
   function initGlobalEvents() {
-    // Cliques globais (delegados para suportar trocas HTMX sem perda de bindings)
     document.addEventListener('click', (e) => {
       if (e.target.closest('#tabNotesBtn')) {
         setDetailTab('notes');
@@ -290,6 +328,28 @@
       }
       if (e.target.closest('#tabLogsBtn')) {
         setDetailTab('logs');
+        return;
+      }
+
+      if (e.target.closest('#toggleEditDetailsBtn')) {
+        toggleEditDetailsForm();
+        return;
+      }
+      if (e.target.closest('#cancelEditDetailsBtn')) {
+        toggleEditDetailsForm(false);
+        return;
+      }
+
+      const copyBtn = e.target.closest('[data-copy-text]');
+      if (copyBtn) {
+        const text = copyBtn.getAttribute('data-copy-text') || '';
+        if (text && navigator.clipboard) {
+          navigator.clipboard.writeText(text).then(() => {
+            const old = copyBtn.textContent;
+            copyBtn.textContent = 'Copiada!';
+            setTimeout(() => (copyBtn.textContent = old), 1800);
+          });
+        }
         return;
       }
 
@@ -328,6 +388,12 @@
       } else if (e.target.id === 'exportCsvModal') {
         closeModalContainer('exportModalContainer');
         return;
+      } else if (e.target.id === 'overviewModal') {
+        closeModalContainer('overviewModalContainer');
+        return;
+      } else if (e.target.id === 'changePasswordModal') {
+        closeModalContainer('passwordModalContainer');
+        return;
       }
 
       const kpiBtn = e.target.closest('.kpi-card[data-filter-status]');
@@ -342,8 +408,10 @@
       if (e.target.closest('#clearFiltersBtn')) {
         const form = document.getElementById('filtersForm');
         if (!form) return;
-        const q = document.getElementById('searchInput');
-        if (q) q.value = '';
+        ['searchInput', 'dateFromFilter', 'dateToFilter'].forEach((id) => {
+          const inp = document.getElementById(id);
+          if (inp) inp.value = '';
+        });
         [
           'statusFilter',
           'priorityFilter',
@@ -355,6 +423,8 @@
           const sel = document.getElementById(id);
           if (sel) sel.value = 'ALL';
         });
+        const sortSel = document.getElementById('sortFilter');
+        if (sortSel) sortSel.value = 'newest';
         htmx.trigger(form, 'filterReset');
         return;
       }
@@ -370,14 +440,12 @@
       }
     });
 
-    // Input dinâmico no campo Ticket Bdesk
     document.addEventListener('input', (e) => {
       if (e.target && e.target.id === 'detailBdeskInput') {
         syncBdeskButtonState();
       }
     });
 
-    // Changes delegados: Alterar Status e Seleção de Imagens
     document.addEventListener('change', (e) => {
       const target = e.target;
       if (!target) return;
@@ -410,12 +478,28 @@
       }
     });
 
-    // Interceptação de submits em fase de captura (antes do listener do HTMX nos forms)
     document.addEventListener(
       'submit',
       (e) => {
         const form = e.target;
-        if (!form || !form.id) return;
+        if (!form) return;
+
+        if (form.classList && form.classList.contains('reset-password-form')) {
+          e.preventDefault();
+          e.stopPropagation();
+          const uName = form.dataset.userName || '';
+          const uEmail = form.dataset.userEmail || '';
+          openConfirmModal({
+            title: 'Confirmar reset de senha',
+            message: `Deseja gerar uma nova senha aleatória para "${uName}" (${uEmail})? A senha atual deixará de funcionar imediatamente.`,
+            onConfirm: () => {
+              htmx.trigger(form, 'confirmedSubmit');
+            },
+          });
+          return;
+        }
+
+        if (!form.id) return;
 
         if (form.id === 'assignToMeForm') {
           e.preventDefault();
@@ -518,30 +602,43 @@
           return;
         }
 
+        if (form.id === 'deleteTicketForm') {
+          e.preventDefault();
+          e.stopPropagation();
+          const protocol = form.dataset.protocol || '';
+          openConfirmModal({
+            title: 'Confirmar exclusão do chamado',
+            message: `Tem certeza que deseja excluir o chamado ${protocol}? Ele será removido da fila e dos indicadores.`,
+            onConfirm: () => {
+              htmx.trigger(form, 'confirmedSubmit');
+            },
+          });
+          return;
+        }
+
         if (form.id === 'addNoteForm') {
           const noteInput = document.getElementById('noteInput');
           const textVal = noteInput ? noteInput.value.trim() : '';
           if (!textVal && notePendingFiles.length === 0) {
             e.preventDefault();
             e.stopPropagation();
-            showNoteError('Escreva uma anotação ou anexe pelo menos uma imagem antes de salvar.');
+            showNoteError('Escreva uma anotação ou anexe pelo menos um arquivo antes de salvar.');
           }
         }
       },
       true
     );
 
-    // Colar print (Ctrl+V) e Drag & Drop nas anotações
     document.addEventListener('paste', (e) => {
       if (!e.target || e.target.id !== 'noteInput' || e.target.disabled) return;
       const items = e.clipboardData && e.clipboardData.items ? Array.from(e.clipboardData.items) : [];
-      const imageFiles = items
-        .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      const files = items
+        .filter((item) => item.kind === 'file')
         .map((item) => item.getAsFile())
         .filter(Boolean);
-      if (imageFiles.length > 0) {
+      if (files.length > 0) {
         e.preventDefault();
-        addIncomingNoteFiles(imageFiles);
+        addIncomingNoteFiles(files);
       }
     });
 
@@ -572,7 +669,6 @@
       }
     });
 
-    // Tecla ESC em pilha
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
 
@@ -588,6 +684,8 @@
         return;
       }
 
+      closeModalContainer('passwordModalContainer');
+      closeModalContainer('overviewModalContainer');
       closeModalContainer('exportModalContainer');
       closeModalContainer('usersModalContainer');
       closeModalContainer('newTicketModalContainer');
@@ -596,6 +694,22 @@
 
     document.body.addEventListener('closeNewTicketModal', () => {
       closeModalContainer('newTicketModalContainer');
+    });
+
+    document.body.addEventListener('closeDetailModal', () => {
+      closeModalContainer('detailModalContainer');
+    });
+
+    document.body.addEventListener('arkTriggerDownload', (e) => {
+      const url = e.detail && (typeof e.detail === 'string' ? e.detail : e.detail.value);
+      if (!url) return;
+      const link = document.createElement('a');
+      link.href = url;
+      link.setAttribute('download', '');
+      link.style.display = 'none';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
     });
 
     document.body.addEventListener('htmx:afterSettle', (e) => {

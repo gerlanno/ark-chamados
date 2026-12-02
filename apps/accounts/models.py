@@ -31,10 +31,11 @@ class UserManager(BaseUserManager):
 
 
 class User(AbstractBaseUser, PermissionsMixin):
-    """Usuário do ARK Chamados com perfis Administrador e Usuário Comum."""
+    """Usuário do ARK Chamados com perfis Administrador, Gestor e Usuário Comum."""
 
     class Role(models.TextChoices):
         ADMIN = "admin", "Administrador"
+        MANAGER = "manager", "Gestor"
         USER = "user", "Usuário Comum"
 
     email = models.EmailField("E-mail", unique=True)
@@ -61,6 +62,14 @@ class User(AbstractBaseUser, PermissionsMixin):
     @property
     def is_admin(self) -> bool:
         return self.role == self.Role.ADMIN or self.is_superuser
+
+    @property
+    def is_manager(self) -> bool:
+        return self.role == self.Role.MANAGER
+
+    @property
+    def can_view_overview(self) -> bool:
+        return self.is_manager or self.is_admin
 
     @property
     def role_label(self) -> str:

@@ -1,9 +1,9 @@
 <div id="usersModal" class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop p-4 overflow-y-auto">
-  <div class="w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-auto">
+  <div class="w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-auto">
     <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
       <div>
         <h3 class="text-base font-bold text-slate-900">Gerenciar Usuários</h3>
-        <p class="text-xs text-slate-500">Crie ou desative acessos de colaboradores (perfil padrão: usuário comum)</p>
+        <p class="text-xs text-slate-500">Cadastre colaboradores, defina perfis (Comum, Gestor ou Administrador) ou resete senhas</p>
       </div>
       <button
         type="button"
@@ -16,7 +16,32 @@
       </button>
     </div>
 
-    <div class="p-6 space-y-6 max-h-[82vh] overflow-y-auto custom-scroll">
+    <div class="p-6 space-y-6 max-h-[84vh] overflow-y-auto custom-scroll">
+      {% if reset_password_info %}
+      <div class="rounded-xl border border-sky-200 bg-sky-50 p-4 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wider text-sky-800">
+              Nova Senha Gerada
+            </div>
+            <p class="text-xs text-sky-700 mt-0.5">
+              Senha de <strong>{{ reset_password_info.name }}</strong> ({{ reset_password_info.email }}) redefinida. Copie e envie ao colaborador:
+            </p>
+          </div>
+          <button
+            type="button"
+            data-copy-text="{{ reset_password_info.password }}"
+            class="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 transition"
+          >
+            Copiar senha
+          </button>
+        </div>
+        <div class="rounded-lg border border-sky-200 bg-white px-3 py-2 font-mono text-sm font-bold text-slate-900 select-all">
+          {{ reset_password_info.password }}
+        </div>
+      </div>
+      {% endif %}
+
       <form
         hx-post="{% url 'accounts:user_create' %}"
         hx-target="#usersModalContainer"
@@ -25,7 +50,7 @@
         class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-4"
       >
         {% csrf_token %}
-        <div class="text-xs font-bold uppercase tracking-wider text-slate-600">Novo Usuário Comum</div>
+        <div class="text-xs font-bold uppercase tracking-wider text-slate-600">Novo Usuário</div>
 
         {% if feedback_message %}
         <div class="rounded-lg px-3 py-2 text-xs font-medium {% if feedback_type == 'success' %}bg-emerald-50 text-emerald-700 border border-emerald-200{% else %}bg-rose-50 text-rose-700 border border-rose-200{% endif %}">
@@ -33,7 +58,7 @@
         </div>
         {% endif %}
 
-        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <div>
             <label for="newUserName" class="block text-xs font-medium text-slate-600 mb-1">Nome completo</label>
             <input
@@ -72,6 +97,21 @@
               class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
             />
           </div>
+
+          <div>
+            <label for="newUserRole" class="block text-xs font-medium text-slate-600 mb-1">Perfil</label>
+            <select
+              id="newUserRole"
+              name="role"
+              class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+            >
+              {% for r_val, r_label in roles %}
+              <option value="{{ r_val }}" {% if form_data.role == r_val or not form_data.role and r_val == 'user' %}selected{% endif %}>
+                {{ r_label }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
         </div>
 
         <div class="flex justify-end">
@@ -84,17 +124,92 @@
         </div>
       </form>
 
+      <!-- Importação em massa via CSV -->
+      <form
+        id="importUsersCsvForm"
+        hx-post="{% url 'accounts:user_import_csv' %}"
+        hx-encoding="multipart/form-data"
+        hx-target="#usersModalContainer"
+        hx-swap="innerHTML"
+        hx-disabled-elt="find button[type='submit']"
+        class="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3"
+      >
+        {% csrf_token %}
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-bold uppercase tracking-wider text-slate-600">
+              Importar Usuários em Massa (CSV)
+            </div>
+            <p class="text-[11px] text-slate-500 mt-0.5">
+              Envie um CSV com as colunas <code>nome</code>, <code>email</code> e opcionalmente <code>perfil</code> (Comum, Gestor ou Administrador). As senhas aleatórias serão geradas e baixadas em um CSV de retorno.
+            </p>
+          </div>
+          <a
+            href="{% url 'accounts:user_import_template' %}"
+            class="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition"
+          >
+            Baixar modelo CSV
+          </a>
+        </div>
+
+        {% if import_error %}
+        <div class="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          {{ import_error }}
+        </div>
+        {% endif %}
+
+        {% if import_summary %}
+        <div class="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-xs text-emerald-800 space-y-2">
+          <div class="font-semibold">
+            Importação concluída: {{ import_summary.created }} criado(s), {{ import_summary.skipped }} ignorado(s), {{ import_summary.errors }} erro(s).
+          </div>
+          <p class="text-[11px]">
+            Guarde o arquivo de retorno: as senhas geradas ficam disponíveis apenas neste CSV.
+          </p>
+          {% if import_download_url %}
+          <div>
+            <a
+              href="{{ import_download_url }}"
+              class="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition"
+            >
+              Baixar CSV com Senhas Geradas
+            </a>
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
+
+        <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <input
+            id="importUsersCsvFile"
+            name="csv_file"
+            type="file"
+            accept=".csv,text/csv"
+            required
+            class="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-brand-700 hover:file:bg-brand-100"
+          />
+          <button
+            type="submit"
+            class="shrink-0 rounded-xl bg-brand-600 px-4 py-2 text-xs font-semibold text-white hover:bg-brand-700 transition"
+          >
+            Importar CSV e Gerar Senhas
+          </button>
+        </div>
+      </form>
+
       <div class="space-y-2.5">
-        <div class="text-xs font-bold uppercase tracking-wider text-slate-600">Usuários Cadastrados</div>
+        <div class="text-xs font-bold uppercase tracking-wider text-slate-600">
+          Usuários Cadastrados ({{ users_list|length }})
+        </div>
         <div class="divide-y divide-slate-200 rounded-xl border border-slate-200 overflow-hidden">
           {% for u in users_list %}
-          <div class="flex items-center justify-between gap-3 bg-white px-4 py-3">
-            <div>
+          <div class="flex flex-wrap items-center justify-between gap-3 bg-white px-4 py-3">
+            <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-sm font-semibold {% if u.is_active %}text-slate-900{% else %}text-slate-400 line-through{% endif %}">
                   {{ u.name }}
                 </span>
-                <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold {% if u.is_admin %}bg-brand-50 text-brand-700{% else %}bg-slate-100 text-slate-600{% endif %}">
+                <span class="rounded-full px-2 py-0.5 text-[11px] font-semibold {% if u.is_admin %}bg-brand-50 text-brand-700{% elif u.is_manager %}bg-purple-50 text-purple-700 border border-purple-200{% else %}bg-slate-100 text-slate-600{% endif %}">
                   {{ u.role_label }}
                 </span>
                 {% if not u.is_active %}
@@ -106,19 +221,60 @@
               <div class="text-xs text-slate-500">{{ u.email }}</div>
             </div>
 
-            {% if u.is_admin %}
-            <span class="text-xs font-medium text-slate-400">Protegido</span>
-            {% else %}
-            <button
-              type="button"
-              hx-post="{% url 'accounts:user_toggle_active' u.id %}"
-              hx-target="#usersModalContainer"
-              hx-swap="innerHTML"
-              class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition {% if u.is_active %}border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100{% else %}border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100{% endif %}"
-            >
-              {% if u.is_active %}Desativar{% else %}Reativar{% endif %}
-            </button>
-            {% endif %}
+            <div class="flex flex-wrap items-center gap-2">
+              {% if u.pk != request.user.pk and not u.is_superuser %}
+              <form
+                hx-post="{% url 'accounts:user_change_role' u.id %}"
+                hx-target="#usersModalContainer"
+                hx-swap="innerHTML"
+                hx-trigger="change"
+                class="inline"
+              >
+                {% csrf_token %}
+                <select
+                  name="role"
+                  aria-label="Perfil de {{ u.name }}"
+                  class="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-medium text-slate-700 focus:border-brand-600 focus:outline-none"
+                >
+                  {% for r_val, r_label in roles %}
+                  <option value="{{ r_val }}" {% if u.role == r_val %}selected{% endif %}>{{ r_label }}</option>
+                  {% endfor %}
+                </select>
+              </form>
+
+              <form
+                hx-post="{% url 'accounts:user_reset_password' u.id %}"
+                hx-trigger="confirmedSubmit"
+                hx-target="#usersModalContainer"
+                hx-swap="innerHTML"
+                data-user-name="{{ u.name }}"
+                data-user-email="{{ u.email }}"
+                class="reset-password-form inline"
+              >
+                {% csrf_token %}
+                <button
+                  type="submit"
+                  class="rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 hover:bg-sky-100 transition"
+                >
+                  Resetar senha
+                </button>
+              </form>
+              {% endif %}
+
+              {% if u.is_admin %}
+              <span class="text-xs font-medium text-slate-400">Protegido</span>
+              {% else %}
+              <button
+                type="button"
+                hx-post="{% url 'accounts:user_toggle_active' u.id %}"
+                hx-target="#usersModalContainer"
+                hx-swap="innerHTML"
+                class="rounded-lg border px-3 py-1.5 text-xs font-semibold transition {% if u.is_active %}border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100{% else %}border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100{% endif %}"
+              >
+                {% if u.is_active %}Desativar{% else %}Reativar{% endif %}
+              </button>
+              {% endif %}
+            </div>
           </div>
           {% empty %}
           <div class="bg-white px-4 py-4 text-center text-xs text-slate-400">Nenhum usuário cadastrado.</div>
