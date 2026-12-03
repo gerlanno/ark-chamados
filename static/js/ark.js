@@ -119,8 +119,186 @@
 
   function isUserBusyWithFilters() {
     if (Date.now() - lastSearchTypingAt < SEARCH_IDLE_MS) return true;
+    // Painel de seleção múltipla aberto: o usuário está escolhendo opções.
+    if (document.querySelector('.ark-multi-panel:not(.hidden)')) return true;
     const active = document.activeElement;
-    return !!(active && OOB_FILTER_IDS.includes(active.id));
+    if (!active) return false;
+    // Foco dentro de um componente de seleção múltipla conta pelo id do componente.
+    const multi = active.closest ? active.closest('.ark-multi') : null;
+    const focusId = multi ? multi.id : active.id;
+    return OOB_FILTER_IDS.includes(focusId);
+  }
+
+  /* ---------- Filtro de seleção múltipla (.ark-multi) ---------- */
+  // Genérico: funciona na fila e em qualquer modal que inclua multi_select_filter.html.
+
+  function updateMultiLabel(root) {
+    if (!root) return;
+    const labelEl = root.querySelector('.ark-multi-label');
+    if (!labelEl) return;
+    const checked = root.querySelectorAll('input[type="checkbox"]:checked');
+    let text = root.dataset.labelAll || '';
+    if (checked.length === 1) {
+      const optLabel = checked[0].closest('label');
+      text = optLabel ? optLabel.textContent.trim() : checked[0].value;
+    } else if (checked.length > 1) {
+      text = `${checked.length} selecionados`;
+    }
+    labelEl.textContent = text;
+  }
+
+  function updateAllMultiLabels(scope) {
+    (scope || document).querySelectorAll('.ark-multi').forEach(updateMultiLabel);
+  }
+
+  function resetMultiSearch(root) {
+    const search = root.querySelector('.ark-multi-search');
+    if (search) search.value = '';
+    root.querySelectorAll('.ark-multi-option').forEach((opt) => opt.classList.remove('hidden'));
+  }
+
+  function openMultiPanel(root) {
+    const panel = root.querySelector('.ark-multi-panel');
+    if (!panel) return;
+    closeAllMultiPanels(root);
+    panel.classList.remove('hidden');
+    const toggle = root.querySelector('.ark-multi-toggle');
+    if (toggle) toggle.setAttribute('aria-expanded', 'true');
+    const search = root.querySelector('.ark-multi-search');
+    if (search) search.focus();
+  }
+
+  function closeMultiPanel(root) {
+    const panel = root.querySelector('.ark-multi-panel');
+    if (!panel || panel.classList.contains('hidden')) return;
+    panel.classList.add('hidden');
+    const toggle = root.querySelector('.ark-multi-toggle');
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    resetMultiSearch(root);
+  }
+
+  function closeAllMultiPanels(except) {
+    document.querySelectorAll('.ark-multi-panel:not(.hidden)').forEach((panel) => {
+      const root = panel.closest('.ark-multi');
+      if (root && root !== except) closeMultiPanel(root);
+    });
+  }
+
+  function setMultiValues(root, values) {
+    root.querySelectorAll('input[type="checkbox"]').forEach((cb) => {
+      cb.checked = values.includes(cb.value);
+    });
+    updateMultiLabel(root);
+  }
+
+  function initMultiSelect() {
+    // Fase de captura: roda antes dos handlers de modal (clique no fundo e Esc),
+    // para fechar só o painel sem fechar o modal em que ele está.
+    document.addEventListener(
+      'click',
+      (e) => {
+        const openPanels = document.querySelectorAll('.ark-multi-panel:not(.hidden)');
+        if (!openPanels.length) return;
+        let swallow = false;
+        openPanels.forEach((panel) => {
+          const root = panel.closest('.ark-multi');
+          if (!root || root.contains(e.target)) return;
+          closeMultiPanel(root);
+          // Clique no fundo do modal que contém o painel: fecha só o painel.
+          if (e.target.classList && e.target.classList.contains('modal-backdrop') && e.target.contains(root)) {
+            swallow = true;
+          }
+        });
+        if (swallow) e.stopPropagation();
+      },
+      true
+    );
+
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape') {
+          const panel = document.querySelector('.ark-multi-panel:not(.hidden)');
+          if (!panel) return;
+          const root = panel.closest('.ark-multi');
+          closeAllMultiPanels();
+          const toggle = root && root.querySelector('.ark-multi-toggle');
+          if (toggle) toggle.focus();
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        // Enter na busca do painel não deve enviar o formulário.
+        if (e.key === 'Enter' && e.target.closest && e.target.closest('.ark-multi-search')) {
+          e.preventDefault();
+        }
+      },
+      true
+    );
+
+    // O campo de busca do painel não tem name, mas o "change" dele subiria até o form
+    // (hx-trigger="change") e dispararia uma consulta à toa.
+    document.addEventListener(
+      'change',
+      (e) => {
+        if (e.target.classList && e.target.classList.contains('ark-multi-search')) {
+          e.stopPropagation();
+        }
+      },
+      true
+    );
+
+    document.addEventListener('click', (e) => {
+      const toggle = e.target.closest('.ark-multi-toggle');
+      if (toggle) {
+        const root = toggle.closest('.ark-multi');
+        const panel = root && root.querySelector('.ark-multi-panel');
+        if (!panel) return;
+        if (panel.classList.contains('hidden')) openMultiPanel(root);
+        else closeMultiPanel(root);
+        return;
+      }
+
+      const clearBtn = e.target.closest('.ark-multi-clear');
+      if (clearBtn) {
+        const root = clearBtn.closest('.ark-multi');
+        if (!root) return;
+        const hadChecked = !!root.querySelector('input[type="checkbox"]:checked');
+        setMultiValues(root, []);
+        // Avisa o form (htmx escuta "change"), só se algo mudou.
+        if (hadChecked) root.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+
+    document.addEventListener('input', (e) => {
+      const search = e.target.closest && e.target.closest('.ark-multi-search');
+      if (!search) return;
+      const root = search.closest('.ark-multi');
+      const term = search.value.trim().toLocaleLowerCase('pt-BR');
+      root.querySelectorAll('.ark-multi-option').forEach((opt) => {
+        const match = !term || opt.textContent.toLocaleLowerCase('pt-BR').includes(term);
+        opt.classList.toggle('hidden', !match);
+      });
+    });
+
+    document.addEventListener('change', (e) => {
+      const root = e.target.closest && e.target.closest('.ark-multi');
+      if (root) updateMultiLabel(root);
+    });
+
+    // Troca OOB com o painel aberto fecharia a lista na mão do usuário: pula essa troca
+    // (as marcações atuais já são as que foram enviadas; a próxima atualização traz as opções novas).
+    document.body.addEventListener('htmx:oobBeforeSwap', (e) => {
+      const target = e.detail && e.detail.target;
+      if (!target || !target.classList || !target.classList.contains('ark-multi')) return;
+      const panel = target.querySelector('.ark-multi-panel');
+      if (panel && !panel.classList.contains('hidden')) e.detail.shouldSwap = false;
+    });
+
+    document.body.addEventListener('htmx:afterSwap', () => updateAllMultiLabels());
+    document.body.addEventListener('htmx:oobAfterSwap', () => updateAllMultiLabels());
+
+    updateAllMultiLabels();
   }
 
   /**
@@ -488,10 +666,15 @@
 
       const kpiBtn = e.target.closest('.kpi-card[data-filter-status]');
       if (kpiBtn) {
-        const statusSelect = document.getElementById('statusFilter');
-        if (statusSelect) {
-          statusSelect.value = kpiBtn.getAttribute('data-filter-status') || 'ALL';
-        }
+        // Cartão de KPI: marca só o grupo correspondente no filtro de Status
+        // ("ALL" = nenhum marcado) e consulta pelo form, com os demais filtros.
+        const form = document.getElementById('filtersForm');
+        const statusMulti = form && form.querySelector('#statusFilter.ark-multi');
+        if (!statusMulti) return;
+        const status = kpiBtn.getAttribute('data-filter-status') || 'ALL';
+        setMultiValues(statusMulti, status === 'ALL' ? [] : [status]);
+        closeAllMultiPanels();
+        htmx.trigger(form, 'change');
         return;
       }
 
@@ -502,17 +685,10 @@
           const inp = document.getElementById(id);
           if (inp) inp.value = '';
         });
-        [
-          'statusFilter',
-          'priorityFilter',
-          'solverDeptFilter',
-          'classificationFilter',
-          'assigneeFilter',
-          'bdeskFilter',
-        ].forEach((id) => {
-          const sel = document.getElementById(id);
-          if (sel) sel.value = 'ALL';
-        });
+        const bdeskSel = document.getElementById('bdeskFilter');
+        if (bdeskSel) bdeskSel.value = 'ALL';
+        closeAllMultiPanels();
+        form.querySelectorAll('.ark-multi').forEach((root) => setMultiValues(root, []));
         const sortSel = document.getElementById('sortFilter');
         if (sortSel) sortSel.value = 'newest';
         htmx.trigger(form, 'filterReset');
@@ -817,6 +993,7 @@
     initThemeToggle();
     initStaticModals();
     initGlobalEvents();
+    initMultiSelect();
     initQueueAutoRefresh();
   });
 

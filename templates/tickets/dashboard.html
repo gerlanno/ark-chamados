@@ -155,72 +155,33 @@
           </div>
 
           <div class="md:col-span-3">
-            <select
-              id="statusFilter"
-              name="status"
-              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-            >
-              <option value="ALL" {% if not filter_state.status %}selected{% endif %}>Todos os status</option>
-              <option value="__GROUP_OPEN__" {% if '__GROUP_OPEN__' in filter_state.status %}selected{% endif %}>Em Aberto (todos)</option>
-              <option value="__GROUP_PROGRESS__" {% if '__GROUP_PROGRESS__' in filter_state.status %}selected{% endif %}>Em Andamento (todos)</option>
-              <option value="__GROUP_DONE__" {% if '__GROUP_DONE__' in filter_state.status %}selected{% endif %}>Concluídos / Encerrados</option>
-              {% for st in status_options %}
-              <option value="{{ st }}" {% if st in filter_state.status %}selected{% endif %}>{{ st }}</option>
-              {% endfor %}
-            </select>
+            {% include "tickets/partials/multi_select_filter.html" with field_id="statusFilter" name="status" label_all="Todos os status" options=status_choices selected=filter_state.status %}
           </div>
 
           <div class="md:col-span-3">
-            <select
-              id="priorityFilter"
-              name="priority"
-              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-            >
-              <option value="ALL" {% if not filter_state.priority %}selected{% endif %}>Todas as prioridades</option>
-              {% for val, label in priorities %}
-              <option value="{{ val }}" {% if val in filter_state.priority %}selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-            </select>
+            {% include "tickets/partials/multi_select_filter.html" with field_id="priorityFilter" name="priority" label_all="Todas as prioridades" options=priority_choices selected=filter_state.priority %}
           </div>
         </div>
 
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 pt-2 border-t border-slate-100">
           <div class="lg:col-span-3">
-            <label for="solverDeptFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
               Departamento Solucionador
-            </label>
-            <select
-              id="solverDeptFilter"
-              name="solver_department"
-              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-            >
-              <option value="ALL" {% if not filter_state.solver_department %}selected{% endif %}>Todos os departamentos</option>
-              {% for dept in departments %}
-              <option value="{{ dept.id }}" {% if dept.id|stringformat:'s' in filter_state.solver_department %}selected{% endif %}>{{ dept.name }}</option>
-              {% endfor %}
-            </select>
+            </span>
+            {% include "tickets/partials/multi_select_filter.html" with field_id="solverDeptFilter" name="solver_department" label_all="Todos os departamentos" options=department_choices selected=filter_state.solver_department %}
           </div>
 
           <div class="lg:col-span-3">
-            <label for="classificationFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
               Classificação
-            </label>
-            <select
-              id="classificationFilter"
-              name="classification"
-              class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-            >
-              <option value="ALL" {% if not filter_state.classification %}selected{% endif %}>Todas</option>
-              {% for cls_opt in classification_options %}
-              <option value="{{ cls_opt }}" {% if cls_opt in filter_state.classification %}selected{% endif %}>{{ cls_opt }}</option>
-              {% endfor %}
-            </select>
+            </span>
+            {% include "tickets/partials/multi_select_filter.html" with field_id="classificationFilter" name="classification" label_all="Todas as classificações" options=classification_choices selected=filter_state.classification %}
           </div>
 
           <div class="lg:col-span-3">
-            <label for="assigneeFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+            <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
               Responsável
-            </label>
+            </span>
             {% include "tickets/partials/assignee_filter_select.html" %}
           </div>
 

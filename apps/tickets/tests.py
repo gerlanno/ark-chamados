@@ -1628,6 +1628,96 @@ class MultiValueFilterTests(TestCase):
             {"include_kpis": "1", "assignee": ["__ME__", "__UNASSIGNED__"]}
         )
         html = resp.content.decode("utf-8")
-        self.assertRegex(html, r'value="__ME__"\s+selected')
-        self.assertRegex(html, r'value="__UNASSIGNED__"\s+selected')
-        self.assertNotRegex(html, r'value="ALL"\s+selected>Todos os responsáveis')
+        self.assertIn('hx-swap-oob="outerHTML:#assigneeFilter"', html)
+        self.assertEqual(
+            self._checked_values(html, "assignee"), {"__ME__", "__UNASSIGNED__"}
+        )
+        self.assertIn("2 selecionados", html)
+
+    # --- Componente de seleção múltipla (multi_select_filter.html) ---
+
+    def _checkboxes(self, html, name):
+        """Lista (valor, marcado) dos checkboxes de um campo, na ordem do HTML."""
+        result = []
+        for tag in re.findall(r"<input\b[^>]*>", html, re.S):
+            if f'name="{name}"' in tag and 'type="checkbox"' in tag:
+                value = re.search(r'value="([^"]*)"', tag).group(1)
+                result.append((value, bool(re.search(r"\schecked\b", tag))))
+        return result
+
+    def _checked_values(self, html, name):
+        """Valores dos checkboxes marcados de um campo no HTML renderizado."""
+        return {value for value, checked in self._checkboxes(html, name) if checked}
+
+    def _multi_label(self, html, field_id):
+        m = re.search(
+            r'id="%s".*?<span class="ark-multi-label[^"]*">(.*?)</span>' % field_id, html, re.S
+        )
+        self.assertIsNotNone(m, field_id)
+        return m.group(1).strip()
+
+    def _dashboard(self, params=None):
+        resp = self.client.get(reverse("tickets:dashboard"), params or {})
+        self.assertEqual(resp.status_code, 200)
+        return resp.content.decode("utf-8")
+
+    def test_dashboard_renders_multi_select_components(self):
+        html = self._dashboard()
+        for field_id, name in (
+            ("statusFilter", "status"),
+            ("priorityFilter", "priority"),
+            ("solverDeptFilter", "solver_department"),
+            ("classificationFilter", "classification"),
+            ("assigneeFilter", "assignee"),
+        ):
+            self.assertRegex(html, r'id="%s"\s+class="ark-multi' % field_id)
+            self.assertTrue(self._checkboxes(html, name), name)
+            self.assertEqual(self._checked_values(html, name), set())
+        # Sem filtro: o botão mostra o rótulo "todos"
+        self.assertEqual(self._multi_label(html, "statusFilter"), "Todos os status")
+        self.assertEqual(self._multi_label(html, "solverDeptFilter"), "Todos os departamentos")
+        self.assertEqual(self._multi_label(html, "assigneeFilter"), "Todos os responsáveis")
+        # Nenhum <select> antigo para esses filtros e nenhuma opção "ALL"
+        self.assertNotRegex(html, r'<select[^>]*id="(statusFilter|priorityFilter|solverDeptFilter|classificationFilter|assigneeFilter)"')
+        # Status: os três grupos primeiro, depois os status específicos; sem "ALL"
+        status_values = [v for v, _ in self._checkboxes(html, "status")]
+        self.assertEqual(
+            status_values[:3], ["__GROUP_OPEN__", "__GROUP_PROGRESS__", "__GROUP_DONE__"]
+        )
+        self.assertIn(Ticket.Status.OPEN, status_values[3:])
+        self.assertNotIn("ALL", status_values)
+        # Responsável: "a mim" e "não atribuídos" antes dos usuários
+        assignee_values = [v for v, _ in self._checkboxes(html, "assignee")]
+        self.assertEqual(assignee_values[:2], ["__ME__", "__UNASSIGNED__"])
+        # Departamentos por id
+        dept_values = [v for v, _ in self._checkboxes(html, "solver_department")]
+        self.assertIn(str(self.dept_a.id), dept_values)
+
+    def test_dashboard_multi_select_two_checked_shows_count(self):
+        html = self._dashboard({"status": ["__GROUP_OPEN__", Ticket.Status.DONE]})
+        self.assertEqual(
+            self._checked_values(html, "status"), {"__GROUP_OPEN__", Ticket.Status.DONE}
+        )
+        self.assertEqual(self._multi_label(html, "statusFilter"), "2 selecionados")
+
+    def test_dashboard_multi_select_single_checked_shows_its_label(self):
+        html = self._dashboard({"status": "__GROUP_PROGRESS__"})
+        self.assertEqual(self._checked_values(html, "status"), {"__GROUP_PROGRESS__"})
+        self.assertEqual(self._multi_label(html, "statusFilter"), "Em Andamento (todos)")
+
+        html = self._dashboard({"solver_department": str(self.dept_b.id)})
+        self.assertEqual(self._checked_values(html, "solver_department"), {str(self.dept_b.id)})
+        self.assertEqual(self._multi_label(html, "solverDeptFilter"), self.dept_b.name)
+
+    def test_dashboard_multi_select_ALL_means_no_checkbox(self):
+        html = self._dashboard({"priority": "ALL"})
+        self.assertEqual(self._checked_values(html, "priority"), set())
+        self.assertEqual(self._multi_label(html, "priorityFilter"), "Todas as prioridades")
+
+    def test_kpi_cards_have_no_own_request(self):
+        # Os cartões de KPI só sincronizam o filtro de Status (ark.js) e consultam pelo form.
+        html = self._dashboard()
+        kpis = html[html.index('id="kpisContainer"'):]
+        kpis = kpis[: kpis.index("</section>")]
+        self.assertIn('data-filter-status="__GROUP_OPEN__"', kpis)
+        self.assertNotIn("hx-get=", kpis)

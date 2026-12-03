@@ -142,7 +142,26 @@ def _build_filter_options() -> dict:
     )
     classification_options = sorted({*opening_names, *used_classifications} - {""})
 
+    # Listas (valor, rótulo) do componente de seleção múltipla (multi_select_filter.html).
+    # Valores sempre em texto, para casar com as listas de filter_state.
+    status_choices = [
+        ("__GROUP_OPEN__", "Em Aberto (todos)"),
+        ("__GROUP_PROGRESS__", "Em Andamento (todos)"),
+        ("__GROUP_DONE__", "Concluídos / Encerrados"),
+        *[(s, s) for s in status_options],
+    ]
+    assignee_choices = [
+        ("__ME__", "Atribuídos a mim"),
+        ("__UNASSIGNED__", "Não atribuídos"),
+        *[(str(u.id), u.name) for u in assignee_users],
+    ]
+
     return {
+        "status_choices": status_choices,
+        "priority_choices": [(str(v), label) for v, label in Ticket.Priority.choices],
+        "department_choices": [(str(d.id), d.name) for d in departments],
+        "classification_choices": [(c, c) for c in classification_options],
+        "assignee_choices": assignee_choices,
         "departments": departments,
         "assignee_users": assignee_users,
         "bdesk_codes": bdesk_codes,
