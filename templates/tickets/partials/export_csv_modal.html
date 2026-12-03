@@ -21,11 +21,11 @@
     <form method="get" action="{% url 'tickets:export_csv' %}" class="p-6 space-y-5 max-h-[82vh] overflow-y-auto custom-scroll">
       <!-- Preserva os filtros ativos -->
       <input type="hidden" name="q" value="{{ filter_state.q }}" />
-      <input type="hidden" name="status" value="{{ filter_state.status }}" />
-      <input type="hidden" name="priority" value="{{ filter_state.priority }}" />
-      <input type="hidden" name="solver_department" value="{{ filter_state.solver_department }}" />
-      <input type="hidden" name="classification" value="{{ filter_state.classification }}" />
-      <input type="hidden" name="assignee" value="{{ filter_state.assignee }}" />
+      {% for val in filter_state.status %}<input type="hidden" name="status" value="{{ val }}" />{% endfor %}
+      {% for val in filter_state.priority %}<input type="hidden" name="priority" value="{{ val }}" />{% endfor %}
+      {% for val in filter_state.solver_department %}<input type="hidden" name="solver_department" value="{{ val }}" />{% endfor %}
+      {% for val in filter_state.classification %}<input type="hidden" name="classification" value="{{ val }}" />{% endfor %}
+      {% for val in filter_state.assignee %}<input type="hidden" name="assignee" value="{{ val }}" />{% endfor %}
       <input type="hidden" name="bdesk" value="{{ filter_state.bdesk }}" />
       <input type="hidden" name="date_from" value="{{ filter_state.date_from }}" />
       <input type="hidden" name="date_to" value="{{ filter_state.date_to }}" />

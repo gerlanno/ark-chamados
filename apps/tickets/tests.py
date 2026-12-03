@@ -1483,3 +1483,151 @@ class ZabbixWebhookViewTests(TestCase):
         resp = self.client.get(reverse("tickets:ticket_list"))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, protocol)
+
+
+class MultiValueFilterTests(TestCase):
+    """Filtros de seleção múltipla: OU dentro da chave, E entre chaves."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(
+            email="admin.multi@ark.com", name="Admin Multi", password="admin123"
+        )
+        self.other = User.objects.create_user(
+            email="outro.multi@ark.com", name="Outro Multi", password="user123"
+        )
+        self.dept_a = Department.objects.get(name="SUPORTE N1")
+        self.dept_b = Department.objects.get(name="SUPORTE GRC")
+        self.dept_c = Department.objects.get(name="SUPORTE GRC ISP")
+        self.client.force_login(self.admin)
+
+    def _create(self, dept, priority=Ticket.Priority.MEDIUM, subject="Chamado"):
+        return create_ticket(
+            actor=self.admin,
+            client_code="CLI-1",
+            designator="DES-1",
+            bdesk_ticket="",
+            contact_email="c@cliente.com",
+            contact_info="Contato",
+            solver_department=dept,
+            classification=Ticket.Classification.INCIDENT,
+            priority=priority,
+            subject=subject,
+            description="Descrição.",
+        )
+
+    def _list(self, params):
+        resp = self.client.get(reverse("tickets:ticket_list"), params)
+        self.assertEqual(resp.status_code, 200)
+        return resp
+
+    def test_two_departments_are_ored(self):
+        ta = self._create(self.dept_a)
+        tb = self._create(self.dept_b)
+        tc = self._create(self.dept_c)
+        resp = self._list({"solver_department": [str(self.dept_a.id), str(self.dept_b.id)]})
+        self.assertContains(resp, ta.protocol)
+        self.assertContains(resp, tb.protocol)
+        self.assertNotContains(resp, tc.protocol)
+
+    def test_filters_are_anded_across_keys(self):
+        ta_high = self._create(self.dept_a, priority=Ticket.Priority.HIGH)
+        ta_low = self._create(self.dept_a, priority=Ticket.Priority.LOW)
+        tb_high = self._create(self.dept_b, priority=Ticket.Priority.HIGH)
+        tc_high = self._create(self.dept_c, priority=Ticket.Priority.HIGH)
+        resp = self._list(
+            {
+                "solver_department": [str(self.dept_a.id), str(self.dept_b.id)],
+                "priority": Ticket.Priority.HIGH,
+            }
+        )
+        self.assertContains(resp, ta_high.protocol)
+        self.assertContains(resp, tb_high.protocol)
+        self.assertNotContains(resp, ta_low.protocol)
+        self.assertNotContains(resp, tc_high.protocol)
+
+    def test_status_group_combined_with_specific(self):
+        t_open = self._create(self.dept_a)
+        t_wait = self._create(self.dept_a)
+        t_prog = self._create(self.dept_a)
+        Ticket.objects.filter(pk=t_wait.pk).update(status="EM ESPERA |PENDENTE CLIENTE")
+        Ticket.objects.filter(pk=t_prog.pk).update(status=Ticket.Status.IN_PROGRESS)
+        resp = self._list({"status": ["__GROUP_OPEN__", "EM ESPERA |PENDENTE CLIENTE"]})
+        self.assertContains(resp, t_open.protocol)
+        self.assertContains(resp, t_wait.protocol)
+        self.assertNotContains(resp, t_prog.protocol)
+
+    def test_assignee_me_and_unassigned_together(self):
+        t_mine = self._create(self.dept_a)
+        t_free = self._create(self.dept_a)
+        t_other = self._create(self.dept_a)
+        Ticket.objects.filter(pk=t_mine.pk).update(assignee=self.admin)
+        Ticket.objects.filter(pk=t_other.pk).update(assignee=self.other)
+        resp = self._list({"assignee": ["__ME__", "__UNASSIGNED__"]})
+        self.assertContains(resp, t_mine.protocol)
+        self.assertContains(resp, t_free.protocol)
+        self.assertNotContains(resp, t_other.protocol)
+
+    def test_legacy_single_value_and_ALL_still_work(self):
+        t_open = self._create(self.dept_a)
+        t_done = self._create(self.dept_a)
+        Ticket.objects.filter(pk=t_done.pk).update(status=Ticket.Status.DONE)
+        resp = self._list({"status": Ticket.Status.OPEN})
+        self.assertContains(resp, t_open.protocol)
+        self.assertNotContains(resp, t_done.protocol)
+        resp = self._list({"status": "ALL"})
+        self.assertContains(resp, t_open.protocol)
+        self.assertContains(resp, t_done.protocol)
+        self.assertEqual(resp.context["filter_state"]["status"], [])
+
+    def test_pagination_querystring_keeps_all_values(self):
+        from .views import PAGE_SIZE
+
+        for i in range(PAGE_SIZE + 1):
+            self._create(self.dept_a if i % 2 else self.dept_b)
+        resp = self._list({"solver_department": [str(self.dept_a.id), str(self.dept_b.id)]})
+        qs = resp.context["filter_querystring"]
+        self.assertIn(f"solver_department={self.dept_a.id}", qs)
+        self.assertIn(f"solver_department={self.dept_b.id}", qs)
+        self.assertNotIn("ALL", qs)
+        self.assertTrue(resp.context["page_obj"].has_next())
+        self.assertEqual(
+            resp.context["filter_state"]["solver_department"],
+            [str(self.dept_a.id), str(self.dept_b.id)],
+        )
+
+    def test_csv_export_respects_multi_department(self):
+        ta = self._create(self.dept_a)
+        tb = self._create(self.dept_b)
+        tc = self._create(self.dept_c)
+        resp = self.client.get(
+            reverse("tickets:export_csv"),
+            {
+                "delimiter": ";",
+                "columns": ["protocol"],
+                "solver_department": [str(self.dept_a.id), str(self.dept_b.id)],
+            },
+        )
+        body = resp.content.decode("utf-8-sig")
+        self.assertIn(ta.protocol, body)
+        self.assertIn(tb.protocol, body)
+        self.assertNotIn(tc.protocol, body)
+
+        modal = self.client.get(
+            reverse("tickets:export_csv_modal"),
+            {"solver_department": [str(self.dept_a.id), str(self.dept_b.id)]},
+        )
+        html = modal.content.decode("utf-8")
+        self.assertIn(f'name="solver_department" value="{self.dept_a.id}"', html)
+        self.assertIn(f'name="solver_department" value="{self.dept_b.id}"', html)
+        self.assertNotIn('name="status" value=', html)
+
+    def test_oob_assignee_select_keeps_checked_values(self):
+        t = self._create(self.dept_a)
+        Ticket.objects.filter(pk=t.pk).update(assignee=self.admin)
+        resp = self._list(
+            {"include_kpis": "1", "assignee": ["__ME__", "__UNASSIGNED__"]}
+        )
+        html = resp.content.decode("utf-8")
+        self.assertRegex(html, r'value="__ME__"\s+selected')
+        self.assertRegex(html, r'value="__UNASSIGNED__"\s+selected')
+        self.assertNotRegex(html, r'value="ALL"\s+selected>Todos os responsáveis')

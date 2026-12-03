@@ -19,7 +19,7 @@ from apps.accounts.models import User
 
 from .analytics import build_overview_analytics
 from .export import EXPORT_COLUMNS, build_tickets_csv_response
-from .filters import filter_tickets_queryset, get_kpi_counts
+from .filters import MULTI_VALUE_FILTER_KEYS, filter_tickets_queryset, get_kpi_counts, get_multi
 from .forms import CloseTicketForm, EditTicketDetailsForm, NewTicketForm
 from .models import (
     ClosureClassification,
@@ -61,22 +61,23 @@ def _get_active_ticket_or_404(ticket_id: int) -> Ticket:
     return get_object_or_404(Ticket, pk=ticket_id, is_deleted=False)
 
 
-def _build_filter_state(params) -> dict[str, str]:
+def _build_filter_state(params) -> dict[str, str | list[str]]:
+    """Estado dos filtros da fila: listas nas chaves multivalor ([] = sem filtro), str nas demais."""
     sort_val = (params.get("sort") or "newest").strip()
     if sort_val not in ("newest", "oldest"):
         sort_val = "newest"
-    return {
-        "q": (params.get("q") or "").strip(),
-        "status": (params.get("status") or "ALL").strip() or "ALL",
-        "priority": (params.get("priority") or "ALL").strip() or "ALL",
-        "solver_department": (params.get("solver_department") or "ALL").strip() or "ALL",
-        "classification": (params.get("classification") or "ALL").strip() or "ALL",
-        "assignee": (params.get("assignee") or "ALL").strip() or "ALL",
-        "bdesk": (params.get("bdesk") or "ALL").strip() or "ALL",
-        "date_from": (params.get("date_from") or "").strip(),
-        "date_to": (params.get("date_to") or "").strip(),
-        "sort": sort_val,
-    }
+    state: dict[str, str | list[str]] = {"q": (params.get("q") or "").strip()}
+    for key in MULTI_VALUE_FILTER_KEYS:
+        state[key] = get_multi(params, key)
+    state.update(
+        {
+            "bdesk": (params.get("bdesk") or "ALL").strip() or "ALL",
+            "date_from": (params.get("date_from") or "").strip(),
+            "date_to": (params.get("date_to") or "").strip(),
+            "sort": sort_val,
+        }
+    )
+    return state
 
 
 def _build_list_context(request, params=None) -> dict:
@@ -96,7 +97,7 @@ def _build_list_context(request, params=None) -> dict:
         "page_obj": page_obj,
         "tickets_total_filtered": paginator.count,
         "filter_state": filter_state,
-        "filter_querystring": urlencode(query_params),
+        "filter_querystring": urlencode(query_params, doseq=True),
         "kpis": get_kpi_counts(),
     }
 

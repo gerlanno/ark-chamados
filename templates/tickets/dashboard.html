@@ -160,12 +160,12 @@
               name="status"
               class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
             >
-              <option value="ALL" {% if filter_state.status == 'ALL' %}selected{% endif %}>Todos os status</option>
-              <option value="__GROUP_OPEN__" {% if filter_state.status == '__GROUP_OPEN__' %}selected{% endif %}>Em Aberto (todos)</option>
-              <option value="__GROUP_PROGRESS__" {% if filter_state.status == '__GROUP_PROGRESS__' %}selected{% endif %}>Em Andamento (todos)</option>
-              <option value="__GROUP_DONE__" {% if filter_state.status == '__GROUP_DONE__' %}selected{% endif %}>Concluídos / Encerrados</option>
+              <option value="ALL" {% if not filter_state.status %}selected{% endif %}>Todos os status</option>
+              <option value="__GROUP_OPEN__" {% if '__GROUP_OPEN__' in filter_state.status %}selected{% endif %}>Em Aberto (todos)</option>
+              <option value="__GROUP_PROGRESS__" {% if '__GROUP_PROGRESS__' in filter_state.status %}selected{% endif %}>Em Andamento (todos)</option>
+              <option value="__GROUP_DONE__" {% if '__GROUP_DONE__' in filter_state.status %}selected{% endif %}>Concluídos / Encerrados</option>
               {% for st in status_options %}
-              <option value="{{ st }}" {% if filter_state.status == st %}selected{% endif %}>{{ st }}</option>
+              <option value="{{ st }}" {% if st in filter_state.status %}selected{% endif %}>{{ st }}</option>
               {% endfor %}
             </select>
           </div>
@@ -176,9 +176,9 @@
               name="priority"
               class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
             >
-              <option value="ALL" {% if filter_state.priority == 'ALL' %}selected{% endif %}>Todas as prioridades</option>
+              <option value="ALL" {% if not filter_state.priority %}selected{% endif %}>Todas as prioridades</option>
               {% for val, label in priorities %}
-              <option value="{{ val }}" {% if filter_state.priority == val %}selected{% endif %}>{{ label }}</option>
+              <option value="{{ val }}" {% if val in filter_state.priority %}selected{% endif %}>{{ label }}</option>
               {% endfor %}
             </select>
           </div>
@@ -194,9 +194,9 @@
               name="solver_department"
               class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
             >
-              <option value="ALL" {% if filter_state.solver_department == 'ALL' %}selected{% endif %}>Todos os departamentos</option>
+              <option value="ALL" {% if not filter_state.solver_department %}selected{% endif %}>Todos os departamentos</option>
               {% for dept in departments %}
-              <option value="{{ dept.id }}" {% if filter_state.solver_department == dept.id|stringformat:'s' %}selected{% endif %}>{{ dept.name }}</option>
+              <option value="{{ dept.id }}" {% if dept.id|stringformat:'s' in filter_state.solver_department %}selected{% endif %}>{{ dept.name }}</option>
               {% endfor %}
             </select>
           </div>
@@ -210,9 +210,9 @@
               name="classification"
               class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
             >
-              <option value="ALL" {% if filter_state.classification == 'ALL' %}selected{% endif %}>Todas</option>
+              <option value="ALL" {% if not filter_state.classification %}selected{% endif %}>Todas</option>
               {% for cls_opt in classification_options %}
-              <option value="{{ cls_opt }}" {% if filter_state.classification == cls_opt %}selected{% endif %}>{{ cls_opt }}</option>
+              <option value="{{ cls_opt }}" {% if cls_opt in filter_state.classification %}selected{% endif %}>{{ cls_opt }}</option>
               {% endfor %}
             </select>
           </div>
