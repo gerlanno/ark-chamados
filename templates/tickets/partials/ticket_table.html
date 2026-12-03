@@ -1,5 +1,6 @@
 <section
   id="ticketsTableSection"
+  data-page="{{ page_obj.number }}"
   class="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden"
 >
   <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-6 py-4">
@@ -46,7 +47,10 @@
               </span>
               {% endif %}
             </div>
-            <div class="mt-1 text-[11px] text-slate-400">{{ t.created_at|date:"d/m/Y H:i" }}</div>
+            <div class="mt-1 text-[11px] text-slate-500" title="Data/hora do contato do cliente">Contato: {{ t.contact_at|date:"d/m/Y H:i" }}</div>
+            {% if t.created_at|date:"d/m/Y H:i" != t.contact_at|date:"d/m/Y H:i" %}
+            <div class="text-[10px] text-slate-400" title="Hora em que o chamado foi registrado no sistema">Registro: {{ t.created_at|date:"d/m/Y H:i" }}</div>
+            {% endif %}
           </td>
           <td class="px-5 py-4 whitespace-nowrap">
             <div class="text-sm font-semibold text-slate-900">{{ t.client_code }}</div>
@@ -79,7 +83,7 @@
           </td>
           <td class="px-5 py-4 whitespace-nowrap">
             <div class="font-mono text-xs font-semibold text-slate-800">{{ t.open_duration_display }}</div>
-            <div class="text-[10px] text-slate-400">{% if t.is_closed %}Total até encerrar{% else %}Em aberto{% endif %}</div>
+            <div class="text-[10px] text-slate-400">{% if t.is_closed %}Do contato ao encerramento{% else %}Desde o contato{% endif %}</div>
           </td>
           <td class="px-5 py-4 whitespace-nowrap">
             <span class="inline-block max-w-[14rem] truncate rounded-full px-2.5 py-1 text-xs font-semibold {% if t.status_badge_kind == 'open' %}bg-sky-50 text-sky-700 border border-sky-200{% elif t.status_badge_kind == 'done' %}bg-emerald-50 text-emerald-700 border border-emerald-200{% elif t.status_badge_kind == 'canceled' %}bg-rose-50 text-rose-700 border border-rose-200{% else %}bg-amber-50 text-amber-700 border border-amber-200{% endif %}" title="{{ t.status }}">

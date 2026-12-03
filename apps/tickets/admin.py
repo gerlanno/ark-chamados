@@ -62,6 +62,7 @@ class TicketAdmin(admin.ModelAdmin):
         "status",
         "is_closed",
         "is_deleted",
+        "contact_at",
         "created_at",
     )
     list_filter = ("status", "priority", "is_closed", "is_deleted", "solver_department", "classification")

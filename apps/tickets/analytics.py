@@ -23,11 +23,11 @@ def build_overview_analytics(
 
     parsed_from = _parse_iso_date(date_from)
     if parsed_from:
-        qs = qs.filter(created_at__date__gte=parsed_from)
+        qs = qs.filter(contact_at__date__gte=parsed_from)
 
     parsed_to = _parse_iso_date(date_to)
     if parsed_to:
-        qs = qs.filter(created_at__date__lte=parsed_to)
+        qs = qs.filter(contact_at__date__lte=parsed_to)
 
     tickets = list(qs)
     now = timezone.now()
@@ -63,7 +63,7 @@ def build_overview_analytics(
             progress_count += 1
 
         if t.is_closed and t.closed_at:
-            dur = max(0, int((t.closed_at - t.created_at).total_seconds()))
+            dur = max(0, int((t.closed_at - t.contact_at).total_seconds()))
             closed_durations.append(dur)
             if dur <= 4 * 3600:
                 sla_buckets["up_to_4h"]["count"] += 1
@@ -74,7 +74,7 @@ def build_overview_analytics(
             else:
                 sla_buckets["over_72h"]["count"] += 1
         elif kind != "canceled":
-            still_open_durations.append(max(0, int((now - t.created_at).total_seconds())))
+            still_open_durations.append(max(0, int((now - t.contact_at).total_seconds())))
 
         d_name = t.solver_department.name
         d_entry = dept_stats.setdefault(
@@ -96,7 +96,7 @@ def build_overview_analytics(
         elif kind == "progress":
             d_entry["in_progress"] += 1
         if t.is_closed and t.closed_at:
-            d_entry["closed_durations"].append(max(0, int((t.closed_at - t.created_at).total_seconds())))
+            d_entry["closed_durations"].append(max(0, int((t.closed_at - t.contact_at).total_seconds())))
 
         c_name = t.classification or "Não informada"
         c_entry = class_stats.setdefault(
@@ -107,7 +107,7 @@ def build_overview_analytics(
         if kind == "done":
             c_entry["done"] += 1
         if t.is_closed and t.closed_at:
-            c_entry["closed_durations"].append(max(0, int((t.closed_at - t.created_at).total_seconds())))
+            c_entry["closed_durations"].append(max(0, int((t.closed_at - t.contact_at).total_seconds())))
 
     closed_total = len(closed_durations)
     avg_sla = format_duration_seconds(sum(closed_durations) / closed_total) if closed_total else "—"

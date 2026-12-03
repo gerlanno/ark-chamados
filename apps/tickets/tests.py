@@ -112,7 +112,7 @@ class SeedAndTicketWorkflowTests(TestCase):
         t1 = self._create_sample_ticket()
         t2 = self._create_sample_ticket()
 
-        today_prefix = timezone.localtime().strftime("%d%m%Y")
+        today_prefix = "ARK-" + timezone.localtime().strftime("%d%m%Y")
         self.assertRegex(t1.protocol, rf"^{today_prefix}-\d{{5}}$")
         self.assertEqual(t1.protocol, f"{today_prefix}-00001")
         self.assertEqual(t2.protocol, f"{today_prefix}-00002")
@@ -384,6 +384,7 @@ class SeedAndTicketWorkflowTests(TestCase):
                 "priority": Ticket.Priority.HIGH,
                 "subject": "Teste HTMX completo",
                 "description": "Fluxo completo pelas views HTMX.",
+                "contact_at": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
             },
             HTTP_HX_REQUEST="true",
         )
@@ -680,8 +681,8 @@ class SeedAndTicketWorkflowTests(TestCase):
 
         old_dt = timezone.now() - timedelta(days=5, hours=3)
         new_dt = timezone.now() - timedelta(hours=2)
-        Ticket.objects.filter(pk=t_old.pk).update(created_at=old_dt)
-        Ticket.objects.filter(pk=t_new.pk).update(created_at=new_dt)
+        Ticket.objects.filter(pk=t_old.pk).update(created_at=old_dt, contact_at=old_dt)
+        Ticket.objects.filter(pk=t_new.pk).update(created_at=new_dt, contact_at=new_dt)
 
         t_old.refresh_from_db()
         self.assertIn("5d", t_old.open_duration_display)
@@ -729,6 +730,7 @@ class SeedAndTicketWorkflowTests(TestCase):
         # Garante SLA positivo mensurável (4 horas)
         Ticket.objects.filter(pk=t1.pk).update(
             created_at=timezone.now() - timedelta(hours=4),
+            contact_at=timezone.now() - timedelta(hours=4),
             closed_at=timezone.now(),
         )
         self._create_sample_ticket(actor=self.user_b, dept=self.dept_n2)
@@ -794,4 +796,203 @@ class ProtocolConcurrencyTests(TransactionTestCase):
         self.assertEqual(len(protocols), total_threads)
         self.assertEqual(len(set(protocols)), total_threads)
         for p in protocols:
-            self.assertTrue(re.match(r"^\d{8}-\d{5}$", p))
+            self.assertTrue(re.match(r"^ARK-\d{8}-\d{5}$", p))
+
+
+class ContingencyProtocolAndContactAtTests(TestCase):
+    """Contingência GMUD: protocolo com prefixo ARK-, hora real do contato e SLA a partir dela."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="atendente@ark.com", name="Atendente A", password="user123")
+        self.other = User.objects.create_user(email="atendente.b@ark.com", name="Atendente B", password="user123")
+        self.dept = Department.objects.get(name="SUPORTE N1")
+        self.classification = get_allowed_opening_classifications(self.dept)[0]
+
+    def _create(self, **kwargs):
+        params = dict(
+            actor=self.user,
+            client_code="CLI-1",
+            designator="DES-1",
+            bdesk_ticket="",
+            contact_email="c@cliente.com",
+            contact_info="Contato",
+            solver_department=self.dept,
+            classification=self.classification,
+            priority=Ticket.Priority.MEDIUM,
+            subject="Sem sinal",
+            description="Cliente sem sinal.",
+        )
+        params.update(kwargs)
+        return create_ticket(**params)
+
+    def _form_post_data(self, contact_at):
+        data = {
+            "client_code": "CLI-77",
+            "designator": "DES-77",
+            "bdesk_ticket": "",
+            "contact_email": "noc@cliente.com",
+            "contact_info": "Fulano",
+            "solver_department": self.dept.id,
+            "classification": self.classification,
+            "priority": Ticket.Priority.HIGH,
+            "subject": "Queda",
+            "description": "Queda total.",
+        }
+        if contact_at is not None:
+            data["contact_at"] = contact_at
+        return data
+
+    @staticmethod
+    def _local_input(dt):
+        return timezone.localtime(dt).strftime("%Y-%m-%dT%H:%M")
+
+    # ---- Prefixo do protocolo ----
+
+    def test_protocol_has_ark_prefix_and_fits_field(self):
+        t1 = self._create()
+        t2 = self._create()
+        date_key = timezone.localtime().strftime("%d%m%Y")
+        self.assertEqual(t1.protocol, f"ARK-{date_key}-00001")
+        self.assertEqual(t2.protocol, f"ARK-{date_key}-00002")
+        self.assertLessEqual(len(t1.protocol), Ticket._meta.get_field("protocol").max_length)
+        self.assertIn(t1.protocol, t1.events.get(event_type=TicketEvent.EventType.CREATED).message)
+
+    def test_search_finds_ticket_by_prefixed_protocol(self):
+        ticket = self._create()
+        self.client.force_login(self.other)
+        resp = self.client.get(reverse("tickets:ticket_list"), {"q": ticket.protocol})
+        self.assertContains(resp, ticket.protocol)
+
+    # ---- Validação do contact_at ----
+
+    def test_contact_at_is_required_on_create_form(self):
+        self.client.force_login(self.user)
+        resp = self.client.post(reverse("tickets:ticket_create"), self._form_post_data(None), HTTP_HX_REQUEST="true")
+        self.assertEqual(resp["HX-Retarget"], "#newTicketModalContainer")
+        self.assertContains(resp, "Informe a Data/hora do contato.")
+        self.assertFalse(Ticket.objects.exists())
+
+    def test_contact_at_in_future_is_rejected_by_form_and_service(self):
+        future = timezone.now() + timedelta(hours=2)
+        self.client.force_login(self.user)
+        resp = self.client.post(
+            reverse("tickets:ticket_create"),
+            self._form_post_data(self._local_input(future)),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertContains(resp, "não pode estar no futuro")
+        self.assertFalse(Ticket.objects.exists())
+
+        with self.assertRaises(TicketRuleError):
+            self._create(contact_at=future)
+
+    def test_past_contact_at_is_saved_separately_from_registration_time(self):
+        contact = (timezone.now() - timedelta(hours=3)).replace(second=0, microsecond=0)
+        self.client.force_login(self.user)
+        resp = self.client.post(
+            reverse("tickets:ticket_create"),
+            self._form_post_data(self._local_input(contact)),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(resp.status_code, 200)
+        ticket = Ticket.objects.get()
+        self.assertEqual(ticket.contact_at, contact)
+        self.assertGreater(ticket.created_at, ticket.contact_at)
+        # Protocolo destacado para o atendente repassar ao cliente
+        self.assertContains(resp, 'id="justCreatedBanner"')
+        self.assertContains(resp, ticket.protocol)
+        # Atualização da fila vem antes de fechar o modal de abertura
+        self.assertEqual(
+            list(json.loads(resp["HX-Trigger-After-Settle"]).keys()),
+            ["arkTicketsChanged", "closeNewTicketModal"],
+        )
+
+    def test_contact_at_defaults_to_now_when_omitted_in_service(self):
+        before = timezone.now()
+        ticket = self._create()
+        self.assertGreaterEqual(ticket.contact_at, before)
+        self.assertLessEqual(ticket.contact_at, timezone.now())
+
+    def test_editing_contact_at_is_audited_and_cannot_pass_registration(self):
+        ticket = self._create()
+        common = dict(
+            ticket=ticket,
+            actor=self.other,
+            client_code=ticket.client_code,
+            designator=ticket.designator,
+            contact_email=ticket.contact_email,
+            contact_info=ticket.contact_info,
+            classification=ticket.classification,
+        )
+        earlier = timezone.now() - timedelta(hours=5)
+        ticket, changed = update_ticket_details(**common, contact_at=earlier)
+        self.assertTrue(changed)
+        event = ticket.events.get(event_type=TicketEvent.EventType.UPDATED)
+        self.assertIn("Data/hora do contato", event.message)
+        self.assertIn("contact_at", event.metadata["changes"])
+        self.assertEqual(event.actor, self.other)
+
+        # Depois do registro (mesmo que no passado em relação a agora) é recusado
+        Ticket.objects.filter(pk=ticket.pk).update(created_at=timezone.now() - timedelta(hours=2))
+        ticket.refresh_from_db()
+        common["ticket"] = ticket
+        with self.assertRaises(TicketRuleError):
+            update_ticket_details(**common, contact_at=timezone.now() - timedelta(hours=1))
+
+        # Sem contact_at a hora atual é mantida
+        _, changed = update_ticket_details(**common)
+        self.assertFalse(changed)
+
+    # ---- Cálculo de duração (SLA) ----
+
+    def test_open_duration_counts_from_contact_at_not_registration(self):
+        contact = timezone.now() - timedelta(hours=3, minutes=10)
+        ticket = self._create(contact_at=contact)
+        self.assertAlmostEqual(ticket.open_duration_seconds, 3 * 3600 + 600, delta=5)
+        self.assertEqual(ticket.open_duration_display, "3h 10m")
+
+    def test_closed_duration_is_contact_to_closure(self):
+        contact = timezone.now() - timedelta(days=1, hours=2)
+        ticket = self._create(contact_at=contact)
+        ticket = assign_ticket_to_user(ticket=ticket, actor=self.user)
+        closure = ClosureClassification.objects.filter(department=self.dept).first()
+        ticket = close_ticket(
+            ticket=ticket, actor=self.user, normalization_at=timezone.now(), closure_classification=closure
+        )
+        self.assertEqual(ticket.open_duration_display, "1d 2h")
+
+    def test_date_filter_and_csv_use_contact_at(self):
+        old_contact = timezone.now() - timedelta(days=3)
+        t_old = self._create(contact_at=old_contact)
+        t_new = self._create()
+        admin = User.objects.create_superuser(email="adm@ark.com", name="Adm", password="admin123")
+        self.client.force_login(admin)
+
+        day = timezone.localtime(old_contact).strftime("%Y-%m-%d")
+        resp = self.client.get(reverse("tickets:ticket_list"), {"date_from": day, "date_to": day})
+        self.assertContains(resp, t_old.protocol)
+        self.assertNotContains(resp, t_new.protocol)
+
+        csv_resp = self.client.get(
+            reverse("tickets:export_csv"),
+            {"delimiter": ";", "columns": ["protocol", "contact_at", "created_at"]},
+        )
+        body = csv_resp.content.decode("utf-8-sig")
+        self.assertIn("Protocolo;Data/Hora do Contato;Registrado em", body)
+        self.assertIn(timezone.localtime(old_contact).strftime("%d/%m/%Y %H:%M"), body)
+
+    # ---- Fila compartilhada ----
+
+    def test_ticket_opened_by_one_user_appears_in_other_users_refresh(self):
+        self.client.force_login(self.user)
+        self.client.post(
+            reverse("tickets:ticket_create"),
+            self._form_post_data(self._local_input(timezone.now())),
+            HTTP_HX_REQUEST="true",
+        )
+        ticket = Ticket.objects.get()
+        self.client.force_login(self.other)
+        resp = self.client.get(reverse("tickets:ticket_list"), {"include_kpis": "1", "page": "1"})
+        self.assertContains(resp, ticket.protocol)
+        self.assertContains(resp, 'id="kpisContainer"')
+        self.assertContains(resp, 'data-page="1"')

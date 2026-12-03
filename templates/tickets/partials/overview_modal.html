@@ -4,7 +4,7 @@
       <div>
         <h3 class="text-base font-bold text-slate-900">Visão Geral &amp; SLA de Atendimento</h3>
         <p class="text-xs text-slate-500">
-          Análise de volume e tempo entre abertura e encerramento
+          Análise de volume e tempo entre o contato do cliente e o encerramento
           {% if analytics.selected_department %} — <strong>{{ analytics.selected_department.name }}</strong>{% else %} — <strong>Todos os departamentos</strong>{% endif %}
         </p>
       </div>
@@ -48,7 +48,7 @@
 
         <div class="sm:col-span-3">
           <label for="overviewDateFrom" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-            Abertura (De)
+            Contato (De)
           </label>
           <input
             id="overviewDateFrom"
@@ -61,7 +61,7 @@
 
         <div class="sm:col-span-3">
           <label for="overviewDateTo" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
-            Abertura (Até)
+            Contato (Até)
           </label>
           <input
             id="overviewDateTo"
@@ -110,7 +110,7 @@
       <div class="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
         <div class="flex items-center justify-between">
           <span class="text-xs font-bold uppercase tracking-wider text-slate-600">
-            Distribuição do SLA (Abertura até Encerramento)
+            Distribuição do SLA (Contato até Encerramento)
           </span>
           <span class="text-[11px] text-slate-400">{{ analytics.closed_total }} chamado(s) encerrado(s)</span>
         </div>

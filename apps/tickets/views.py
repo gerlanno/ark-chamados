@@ -8,6 +8,7 @@ from django.core.paginator import Paginator
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.template.loader import render_to_string
+from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import User
@@ -156,6 +157,7 @@ def _build_detail_context(
     transfer_error: str = "",
     close_error: str = "",
     action_error: str = "",
+    just_created: bool = False,
 ) -> dict:
     ticket = Ticket.objects.select_related(
         "solver_department",
@@ -230,6 +232,7 @@ def _build_detail_context(
         "transfer_error": transfer_error,
         "close_error": close_error,
         "action_error": action_error,
+        "just_created": just_created,
     }
 
 
@@ -245,9 +248,13 @@ def _render_detail_response(
     html = render_to_string("tickets/partials/ticket_detail_modal.html", detail_ctx, request=request)
     response = _no_store(HttpResponse(html))
 
-    triggers = dict(extra_triggers or {})
+    # arkTicketsChanged vem primeiro: o htmx dispara os eventos na ordem do JSON, no elemento
+    # que fez a requisição. Se closeNewTicketModal rodasse antes, o formulário de abertura
+    # sairia do DOM e arkTicketsChanged não chegaria ao body (fila e KPIs não atualizavam).
+    triggers: dict = {}
     if trigger_refresh:
         triggers["arkTicketsChanged"] = True
+    triggers.update(extra_triggers or {})
     if triggers:
         response["HX-Trigger-After-Settle"] = json.dumps(triggers)
 
@@ -310,6 +317,7 @@ def opening_classifications_partial(request):
 @login_required
 def new_ticket_modal_view(request):
     form = NewTicketForm()
+    now_local = timezone.localtime().strftime("%Y-%m-%dT%H:%M")
     return _no_store(
         render(
             request,
@@ -319,6 +327,8 @@ def new_ticket_modal_view(request):
                 "departments": Department.objects.filter(is_active=True),
                 "opening_options": [],
                 "priorities": Ticket.Priority.choices,
+                "contact_at_default": now_local,
+                "contact_at_max": now_local,
             },
         )
     )
@@ -344,6 +354,8 @@ def ticket_create_view(request):
                 "opening_options": opening_options,
                 "priorities": Ticket.Priority.choices,
                 "form_data": request.POST,
+                "contact_at_default": request.POST.get("contact_at", ""),
+                "contact_at_max": timezone.localtime().strftime("%Y-%m-%dT%H:%M"),
             },
         )
         response["HX-Retarget"] = "#newTicketModalContainer"
@@ -363,6 +375,7 @@ def ticket_create_view(request):
         priority=cleaned["priority"],
         subject=cleaned["subject"],
         description=cleaned["description"],
+        contact_at=cleaned["contact_at"],
     )
 
     return _render_detail_response(
@@ -371,6 +384,7 @@ def ticket_create_view(request):
         trigger_refresh=True,
         extra_triggers={"closeNewTicketModal": True},
         active_tab="notes",
+        just_created=True,
     )
 
 
@@ -484,6 +498,7 @@ def ticket_edit_details_view(request, ticket_id: int):
             contact_email=cleaned["contact_email"],
             contact_info=cleaned["contact_info"],
             classification=cleaned["classification"],
+            contact_at=cleaned.get("contact_at"),
         )
     except TicketRuleError as exc:
         return _render_detail_response(

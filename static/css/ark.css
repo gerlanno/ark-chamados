@@ -209,3 +209,14 @@ html.dark .custom-scroll::-webkit-scrollbar-thumb:hover {
 .htmx-request.htmx-indicator {
   display: inline-flex;
 }
+
+/* Botão de envio com estado "processando" (htmx adiciona .htmx-request no form) */
+.ark-submit-busy {
+  display: none;
+}
+.htmx-request .ark-submit-idle {
+  display: none;
+}
+.htmx-request .ark-submit-busy {
+  display: inline;
+}

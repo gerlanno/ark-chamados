@@ -110,11 +110,11 @@ def filter_tickets_queryset(params, user: User) -> QuerySet[Ticket]:
 
     date_from = _parse_iso_date(params.get("date_from") or "")
     if date_from:
-        qs = qs.filter(created_at__date__gte=date_from)
+        qs = qs.filter(contact_at__date__gte=date_from)
 
     date_to = _parse_iso_date(params.get("date_to") or "")
     if date_to:
-        qs = qs.filter(created_at__date__lte=date_to)
+        qs = qs.filter(contact_at__date__lte=date_to)
 
     sort_order = (params.get("sort") or "newest").strip()
     if sort_order == "oldest":

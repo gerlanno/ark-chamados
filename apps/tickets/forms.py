@@ -2,6 +2,16 @@ from django import forms
 from django.utils import timezone
 
 from .models import ClosureClassification, Department, Ticket
+from .services import TicketRuleError, validate_contact_at
+
+DATETIME_LOCAL_FORMATS = ["%Y-%m-%dT%H:%M", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M"]
+
+
+def _clean_contact_at(value, *, registered_at=None):
+    try:
+        return validate_contact_at(value, registered_at=registered_at)
+    except TicketRuleError as exc:
+        raise forms.ValidationError(str(exc)) from exc
 
 
 class NewTicketForm(forms.Form):
@@ -21,6 +31,17 @@ class NewTicketForm(forms.Form):
     priority = forms.ChoiceField(label="Prioridade", choices=Ticket.Priority.choices)
     subject = forms.CharField(label="Assunto", max_length=200)
     description = forms.CharField(label="Descrição", widget=forms.Textarea)
+    contact_at = forms.DateTimeField(
+        label="Data/hora do contato",
+        input_formats=DATETIME_LOCAL_FORMATS,
+        error_messages={
+            "required": "Informe a Data/hora do contato.",
+            "invalid": "Informe uma Data/hora do contato válida.",
+        },
+    )
+
+    def clean_contact_at(self):
+        return _clean_contact_at(self.cleaned_data["contact_at"])
 
     def clean_client_code(self):
         return self.cleaned_data["client_code"].strip()
@@ -58,6 +79,14 @@ class EditTicketDetailsForm(forms.Form):
     contact_email = forms.EmailField(label="E-mail")
     contact_info = forms.CharField(label="Contato", max_length=160)
     classification = forms.CharField(label="Classificação", max_length=200)
+    # Opcional: ausente mantém a hora do contato atual. A regra "não posterior ao registro"
+    # é validada no serviço, que conhece o chamado.
+    contact_at = forms.DateTimeField(
+        label="Data/hora do contato",
+        required=False,
+        input_formats=DATETIME_LOCAL_FORMATS,
+        error_messages={"invalid": "Informe uma Data/hora do contato válida."},
+    )
 
     def clean_client_code(self):
         return self.cleaned_data["client_code"].strip()
@@ -74,13 +103,19 @@ class EditTicketDetailsForm(forms.Form):
     def clean_classification(self):
         return self.cleaned_data["classification"].strip()
 
+    def clean_contact_at(self):
+        value = self.cleaned_data.get("contact_at")
+        if value is None:
+            return None
+        return _clean_contact_at(value)
+
 
 class CloseTicketForm(forms.Form):
     """Formulário de encerramento de chamado."""
 
     normalization_at = forms.DateTimeField(
         label="Data de normalização",
-        input_formats=["%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M"],
+        input_formats=DATETIME_LOCAL_FORMATS,
     )
     closure_classification = forms.ModelChoiceField(
         label="Classificação de encerramento",

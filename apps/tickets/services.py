@@ -1,4 +1,5 @@
 import mimetypes
+from datetime import datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
@@ -21,6 +22,10 @@ from .models import (
     TicketAttachment,
     TicketEvent,
 )
+
+PROTOCOL_PREFIX = "ARK-"
+# Tolerância para diferença de relógio entre a estação do atendente e o servidor.
+CONTACT_AT_FUTURE_TOLERANCE = timedelta(minutes=1)
 
 MAX_NOTE_FILES = 4
 MAX_NOTE_IMAGES = MAX_NOTE_FILES
@@ -48,6 +53,22 @@ class TicketRuleError(Exception):
 
 class TicketPermissionError(TicketRuleError):
     """Erro de permissão para executar uma ação no chamado."""
+
+
+def validate_contact_at(contact_at: datetime | None, *, registered_at: datetime | None = None) -> datetime:
+    """Valida a data/hora do contato: obrigatória, nunca no futuro e nunca depois do registro."""
+    if not contact_at:
+        raise TicketRuleError("Informe a Data/hora do contato.")
+    if timezone.is_naive(contact_at):
+        contact_at = timezone.make_aware(contact_at, timezone.get_current_timezone())
+    if contact_at > timezone.now() + CONTACT_AT_FUTURE_TOLERANCE:
+        raise TicketRuleError("A Data/hora do contato não pode estar no futuro.")
+    if registered_at and contact_at > registered_at + CONTACT_AT_FUTURE_TOLERANCE:
+        raise TicketRuleError(
+            "A Data/hora do contato não pode ser posterior ao registro do chamado "
+            f"({_format_dt_br(registered_at)})."
+        )
+    return contact_at
 
 
 def _format_dt_br(dt) -> str:
@@ -86,7 +107,7 @@ def get_allowed_statuses_for_department(department: Department) -> list[str]:
 
 
 def generate_next_protocol() -> str:
-    """Gera o próximo protocolo diário DDMMAAAA-XXXXX de forma atômica."""
+    """Gera o próximo protocolo diário ARK-DDMMAAAA-XXXXX de forma atômica."""
     date_key = timezone.localtime().strftime("%d%m%Y")
     with transaction.atomic():
         ProtocolSequence.objects.get_or_create(
@@ -97,7 +118,7 @@ def generate_next_protocol() -> str:
             last_number=F("last_number") + 1
         )
         seq = ProtocolSequence.objects.get(date_key=date_key)
-        return f"{date_key}-{seq.last_number:05d}"
+        return f"{PROTOCOL_PREFIX}{date_key}-{seq.last_number:05d}"
 
 
 @transaction.atomic
@@ -114,8 +135,14 @@ def create_ticket(
     priority: str,
     subject: str,
     description: str,
+    contact_at: datetime | None = None,
 ) -> Ticket:
-    """Abre um novo chamado com status Aberto, sem responsável e protocolo único."""
+    """Abre um novo chamado com status Aberto, sem responsável e protocolo único.
+
+    ``contact_at`` é a hora real do contato do cliente (padrão: agora). Na contingência o
+    registro pode acontecer depois do contato; ``created_at`` segue sendo a hora do registro.
+    """
+    contact_at = validate_contact_at(contact_at or timezone.now())
     protocol = generate_next_protocol()
     clean_bdesk = (bdesk_ticket or "").strip()
     clean_classification = (classification or "").strip()
@@ -132,6 +159,7 @@ def create_ticket(
         priority=priority,
         subject=subject.strip(),
         description=description.strip(),
+        contact_at=contact_at,
         status=Ticket.Status.OPEN,
         assignee=None,
         created_by=actor,
@@ -151,6 +179,7 @@ def create_ticket(
             "classification": clean_classification,
             "priority": priority,
             "bdesk_ticket": clean_bdesk,
+            "contact_at": _format_dt_br(contact_at),
         },
     )
     return ticket
@@ -268,8 +297,12 @@ def update_ticket_details(
     contact_email: str,
     contact_info: str,
     classification: str,
+    contact_at: datetime | None = None,
 ) -> tuple[Ticket, bool]:
-    """Edita dados cadastrais do chamado após abertura enquanto não estiver encerrado."""
+    """Edita dados cadastrais do chamado após abertura enquanto não estiver encerrado.
+
+    ``contact_at`` é opcional: ``None`` mantém o valor atual. Toda alteração entra na auditoria.
+    """
     ticket = Ticket.objects.get(pk=ticket.pk)
     if ticket.is_deleted:
         raise TicketRuleError("Este chamado foi excluído.")
@@ -303,6 +336,16 @@ def update_ticket_details(
             changes[field] = {"from": old_val, "to": new_val}
             diff_lines.append(f'{labels[field]}: "{old_val}" → "{new_val}"')
             setattr(ticket, field, new_val)
+
+    if contact_at is not None:
+        new_contact_at = validate_contact_at(contact_at, registered_at=ticket.created_at)
+        old_contact_at = ticket.contact_at
+        old_str, new_str = _format_dt_br(old_contact_at), _format_dt_br(new_contact_at)
+        # Compara na precisão de minuto, que é a precisão do campo na tela.
+        if old_str != new_str:
+            changes["contact_at"] = {"from": old_str, "to": new_str}
+            diff_lines.append(f'Data/hora do contato: "{old_str}" → "{new_str}"')
+            ticket.contact_at = new_contact_at
 
     if not changes:
         return ticket, False

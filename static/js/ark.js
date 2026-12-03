@@ -2,7 +2,22 @@
   const THEME_KEY = 'ARK_theme_v1';
   const MAX_NOTE_FILES = 4;
 
+  const MODAL_CONTAINER_IDS = [
+    'newTicketModalContainer',
+    'detailModalContainer',
+    'usersModalContainer',
+    'exportModalContainer',
+    'overviewModalContainer',
+    'passwordModalContainer',
+  ];
+  // Selects trocados via OOB a cada atualização: se um deles estiver em foco (lista aberta),
+  // a atualização automática espera para não fechar a lista na mão do usuário.
+  const OOB_FILTER_IDS = ['assigneeFilter', 'bdeskFilter'];
+  const SEARCH_IDLE_MS = 4000;
+
   let pendingConfirmFn = null;
+  let queueRefreshInFlight = false;
+  let lastSearchTypingAt = 0;
   let pendingCancelFn = null;
   let notePendingFiles = [];
 
@@ -88,6 +103,81 @@
     if (el) {
       el.innerHTML = '';
     }
+  }
+
+  function isAnyModalOpen() {
+    const containerOpen = MODAL_CONTAINER_IDS.some((id) => {
+      const el = document.getElementById(id);
+      return el && el.children.length > 0;
+    });
+    if (containerOpen) return true;
+    return ['confirmModal', 'imageLightboxModal'].some((id) => {
+      const el = document.getElementById(id);
+      return el && !el.classList.contains('hidden');
+    });
+  }
+
+  function isUserBusyWithFilters() {
+    if (Date.now() - lastSearchTypingAt < SEARCH_IDLE_MS) return true;
+    const active = document.activeElement;
+    return !!(active && OOB_FILTER_IDS.includes(active.id));
+  }
+
+  /**
+   * Recarrega fila + KPIs + selects dinâmicos mantendo filtros, busca e página atuais.
+   * force=true: ação do próprio usuário (sempre atualiza a fila por trás do modal).
+   * force=false: atualização periódica (pausa com modal aberto, digitação ou aba oculta).
+   */
+  function refreshQueue(force) {
+    const form = document.getElementById('filtersForm');
+    const container = document.getElementById('ticketsListContainer');
+    if (!form || !container || !window.htmx) return;
+    if (!force) {
+      if (document.hidden || isAnyModalOpen() || isUserBusyWithFilters()) return;
+    }
+    if (queueRefreshInFlight) return;
+
+    const extraValues = {};
+    const section = document.getElementById('ticketsTableSection');
+    const page = section ? section.dataset.page : '';
+    if (page && page !== '1') extraValues.page = page;
+
+    // source=form: o htmx envia os filtros atuais do formulário e aplica o hx-sync dele,
+    // então uma troca de filtro feita no meio cancela esta atualização (sem resposta velha).
+    queueRefreshInFlight = true;
+    htmx
+      .ajax('GET', form.getAttribute('hx-get'), {
+        source: form,
+        target: '#ticketsListContainer',
+        swap: 'innerHTML',
+        values: extraValues,
+      })
+      .finally(() => {
+        queueRefreshInFlight = false;
+      });
+  }
+
+  function initQueueAutoRefresh() {
+    const form = document.getElementById('filtersForm');
+    if (!form || form.dataset.arkAutoRefresh) return;
+    form.dataset.arkAutoRefresh = '1';
+
+    const intervalMs = parseInt(form.dataset.autoRefreshMs || '20000', 10) || 20000;
+    window.setInterval(() => refreshQueue(false), intervalMs);
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshQueue(false);
+    });
+
+    const searchInput = document.getElementById('searchInput');
+    if (searchInput) {
+      searchInput.addEventListener('input', () => {
+        lastSearchTypingAt = Date.now();
+      });
+    }
+
+    // Ação do próprio usuário (criar, atribuir, status, transferir, encerrar...).
+    document.body.addEventListener('arkTicketsChanged', () => refreshQueue(true));
   }
 
   function initStaticModals() {
@@ -693,7 +783,9 @@
     });
 
     document.body.addEventListener('closeNewTicketModal', () => {
-      closeModalContainer('newTicketModalContainer');
+      // Adia a remoção: o htmx ainda dispara outros eventos no formulário de abertura
+      // logo depois deste; removê-lo agora faria esses eventos não chegarem ao body.
+      window.setTimeout(() => closeModalContainer('newTicketModalContainer'), 0);
     });
 
     document.body.addEventListener('closeDetailModal', () => {
@@ -725,11 +817,13 @@
     initThemeToggle();
     initStaticModals();
     initGlobalEvents();
+    initQueueAutoRefresh();
   });
 
   window.arkUI = {
     openImageLightbox,
     closeImageLightbox,
     setDetailTab,
+    refreshQueue,
   };
 })();

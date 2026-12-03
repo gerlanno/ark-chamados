@@ -161,7 +161,7 @@ class Ticket(models.Model):
         Status.CANCELED,
     )
 
-    protocol = models.CharField("Protocolo", max_length=14, unique=True, db_index=True)
+    protocol = models.CharField("Protocolo", max_length=20, unique=True, db_index=True)
     client_code = models.CharField("Código Cliente", max_length=60, db_index=True)
     designator = models.CharField("Designador", max_length=80, db_index=True)
     bdesk_ticket = models.CharField("Ticket Bdesk", max_length=60, blank=True, default="", db_index=True)
@@ -204,7 +204,12 @@ class Ticket(models.Model):
         related_name="created_tickets",
         verbose_name="Aberto por",
     )
-    created_at = models.DateTimeField("Abertura", auto_now_add=True, db_index=True)
+    contact_at = models.DateTimeField(
+        "Data/hora do contato",
+        db_index=True,
+        help_text="Momento real em que o cliente fez contato. Base do tempo em aberto (SLA).",
+    )
+    created_at = models.DateTimeField("Registrado em", auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField("Atualizado em", auto_now=True)
 
     is_closed = models.BooleanField("Encerrado", default=False, db_index=True)
@@ -252,7 +257,8 @@ class Ticket(models.Model):
     @property
     def open_duration_seconds(self) -> int:
         end_dt = self.closed_at if (self.is_closed and self.closed_at) else timezone.now()
-        return max(0, int((end_dt - self.created_at).total_seconds()))
+        start_dt = self.contact_at or self.created_at
+        return max(0, int((end_dt - start_dt).total_seconds()))
 
     @property
     def open_duration_display(self) -> str:

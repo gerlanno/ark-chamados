@@ -133,7 +133,9 @@
         hx-get="{% url 'tickets:ticket_list' %}"
         hx-target="#ticketsListContainer"
         hx-swap="innerHTML"
-        hx-trigger="change, filterReset, arkTicketsChanged from:body, input delay:250ms from:#searchInput"
+        hx-trigger="change, filterReset, input delay:250ms from:#searchInput"
+        hx-sync="this:replace"
+        data-auto-refresh-ms="20000"
         class="space-y-3"
       >
         <input type="hidden" name="include_kpis" value="1" />
@@ -233,7 +235,7 @@
         <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-12 pt-2 border-t border-slate-100">
           <div class="lg:col-span-3">
             <label for="dateFromFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
-              Abertura (De)
+              Contato (De)
             </label>
             <input
               id="dateFromFilter"
@@ -246,7 +248,7 @@
 
           <div class="lg:col-span-3">
             <label for="dateToFilter" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
-              Abertura (Até)
+              Contato (Até)
             </label>
             <input
               id="dateToFilter"
