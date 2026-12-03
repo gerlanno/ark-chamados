@@ -20,6 +20,14 @@ O alerta de **recuperação** do mesmo evento só acrescenta uma nota de resolu�
 
 Sem `ARK_ZABBIX_TOKEN`, a rota responde `503` (integração desligada). Para trocar o token, altere nos dois lugares.
 
+## Antes de começar: fuso horário do Zabbix
+
+O Zabbix envia data e hora do evento (`{EVENT.DATE}`/`{EVENT.TIME}` e `{EVENT.RECOVERY.DATE}`/`{EVENT.RECOVERY.TIME}`) **sem fuso**. O ARK interpreta esses valores no fuso dele, `America/Sao_Paulo` (horário de Brasília).
+
+- Confirme que o servidor Zabbix (e o fuso do frontend/usuário que gera os alertas) está em **America/Sao_Paulo**.
+- Se o Zabbix estiver em **UTC**, os horários chegam 3 horas adiantados: o "Contato" do chamado cai no futuro e o ARK usa a **hora do recebimento** no lugar da hora do evento; e a nota "Problema resolvido pelo monitoramento em …" sai **3 horas deslocada**.
+- No teste (passo 4), confira que o **Contato** do chamado criado bate com a data/hora do evento enviado.
+
 ## 1. Criar a mídia "ARK" (tipo Webhook)
 
 Em **Administration → Media types → Create media type**:
@@ -63,6 +71,7 @@ Em **Administration → Media types → Create media type**:
 Observações:
 
 - `ark_url` e `ark_token` ficam só na mídia; o script não os envia no corpo.
+- `{$ZABBIX.URL}` é uma **macro de usuário** e precisa existir: crie em **Administration → General → Macros** (Zabbix 6.0) com o endereço do frontend (ex.: `https://zabbix.exemplo.com`), ou coloque a URL literal no parâmetro `zabbix_url`. Sem ela, o chamado é criado normalmente, mas sem o link para o evento no Zabbix.
 - Macros que o Zabbix não resolver (por exemplo `{EVENT.RECOVERY.DATE}` num alerta de problema) são enviadas vazias.
 - `event_id` e `event_value` são obrigatórios: `1` = problema (cria o chamado), `0` = recuperação (nota).
 - Na aba **Message templates**, crie os modelos **Problem** e **Problem recovery** (assunto e mensagem viram `{ALERT.SUBJECT}` e `{ALERT.MESSAGE}`). O assunto vira o assunto do chamado.
@@ -89,8 +98,12 @@ Reenvios do mesmo evento não duplicam o chamado nem a nota.
 
 Em **Administration → Media types → ARK → Test**:
 
-1. Preencha `ark_url`, `ark_token`, um `event_id` de teste (ex.: `999001`), `event_value=1` e os demais campos com valores de exemplo → **Test**. Esperado: `OK`, e o chamado aparece no ARK com o selo "Zabbix".
-2. Repita com o **mesmo** `event_id` e `event_value=0`. Esperado: `OK`, e a nota de resolução aparece no histórico do chamado.
+> **Atenção:** o teste com `event_value=1` cria um chamado **real**, visível para todos os operadores na fila. Use um assunto marcado, como `TESTE INTEGRAÇÃO – ignorar` (no `alert_subject`), e exclua o chamado de teste ao final.
+
+1. Preencha `ark_url`, `ark_token`, um `event_id` de teste (ex.: `999001`), `event_value=1`, `alert_subject` = `TESTE INTEGRAÇÃO – ignorar` e os demais campos com valores de exemplo (`event_date`/`event_time` com a data e hora atuais, no formato `AAAA.MM.DD` e `HH:MM:SS`) → **Test**. Esperado: `OK`, e o chamado aparece no ARK com o selo "Zabbix".
+2. Abra o chamado e confira que o **Contato** bate com a data/hora informadas em `event_date`/`event_time` (veja "fuso horário do Zabbix" acima).
+3. Repita com o **mesmo** `event_id` e `event_value=0`. Esperado: `OK`, e a nota de resolução aparece no histórico do chamado.
+4. Exclua o chamado de teste: um administrador abre o chamado → **Excluir Chamado (Admin)** (exclusão lógica; o chamado sai da fila e o registro fica no banco).
 
 Se der erro, o Test mostra o status HTTP e a resposta do ARK:
 
@@ -109,7 +122,7 @@ Teste equivalente por `curl` (fora do Zabbix):
 curl -i -X POST "https://<endereço-do-ark>/api/integracoes/zabbix/" \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer <token>" \
-  -d '{"event_id":"999001","event_value":"1","alert_subject":"Teste ARK","alert_message":"Teste da integração","host_name":"HOST-TESTE","host_ip":"10.0.0.1","event_name":"FALHA","event_nseverity":"4","event_date":"2026.12.03","event_time":"10:00:00"}'
+  -d '{"event_id":"999001","event_value":"1","alert_subject":"TESTE INTEGRAÇÃO – ignorar","alert_message":"Teste da integração","host_name":"HOST-TESTE","host_ip":"10.0.0.1","event_name":"FALHA","event_nseverity":"4","event_date":"2026.12.03","event_time":"10:00:00"}'
 ```
 
-Troque `"event_value":"1"` por `"0"` para testar a recuperação.
+Troque `"event_value":"1"` por `"0"` para testar a recuperação. Depois, exclua o chamado de teste como no passo 4.

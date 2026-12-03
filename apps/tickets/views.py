@@ -102,6 +102,38 @@ def _build_list_context(request, params=None) -> dict:
     }
 
 
+def _status_options() -> list[str]:
+    """Status universais seguidos dos status já usados em chamados ativos, sem repetição."""
+    used_statuses = list(
+        Ticket.objects.filter(is_deleted=False)
+        .values_list("status", flat=True)
+        .distinct()
+        .order_by("status")
+    )
+    status_options: list[str] = []
+    seen_st: set[str] = set()
+    for s in [*Ticket.UNIVERSAL_STATUSES, *used_statuses]:
+        if s and s not in seen_st:
+            seen_st.add(s)
+            status_options.append(s)
+    return status_options
+
+
+def _status_choices(status_options: list[str]) -> list[tuple[str, str]]:
+    """Lista (valor, rótulo) de status do componente de seleção múltipla, com os grupos no topo."""
+    return [
+        ("__GROUP_OPEN__", "Em Aberto (todos)"),
+        ("__GROUP_PROGRESS__", "Em Andamento (todos)"),
+        ("__GROUP_DONE__", "Concluídos / Encerrados"),
+        *[(s, s) for s in status_options],
+    ]
+
+
+def _department_choices(departments) -> list[tuple[str, str]]:
+    """Lista (id em texto, nome) dos departamentos para o componente de seleção múltipla."""
+    return [(str(d.id), d.name) for d in departments]
+
+
 def _build_filter_options() -> dict:
     departments = Department.objects.filter(is_active=True)
     assignee_users = (
@@ -115,18 +147,7 @@ def _build_filter_options() -> dict:
         .order_by("bdesk_ticket")
     )
 
-    used_statuses = list(
-        Ticket.objects.filter(is_deleted=False)
-        .values_list("status", flat=True)
-        .distinct()
-        .order_by("status")
-    )
-    status_options: list[str] = []
-    seen_st: set[str] = set()
-    for s in [*Ticket.UNIVERSAL_STATUSES, *used_statuses]:
-        if s and s not in seen_st:
-            seen_st.add(s)
-            status_options.append(s)
+    status_options = _status_options()
 
     opening_names = list(
         OpeningClassification.objects.filter(is_active=True)
@@ -144,12 +165,6 @@ def _build_filter_options() -> dict:
 
     # Listas (valor, rótulo) do componente de seleção múltipla (multi_select_filter.html).
     # Valores sempre em texto, para casar com as listas de filter_state.
-    status_choices = [
-        ("__GROUP_OPEN__", "Em Aberto (todos)"),
-        ("__GROUP_PROGRESS__", "Em Andamento (todos)"),
-        ("__GROUP_DONE__", "Concluídos / Encerrados"),
-        *[(s, s) for s in status_options],
-    ]
     assignee_choices = [
         ("__ME__", "Atribuídos a mim"),
         ("__UNASSIGNED__", "Não atribuídos"),
@@ -157,9 +172,9 @@ def _build_filter_options() -> dict:
     ]
 
     return {
-        "status_choices": status_choices,
+        "status_choices": _status_choices(status_options),
         "priority_choices": [(str(v), label) for v, label in Ticket.Priority.choices],
-        "department_choices": [(str(d.id), d.name) for d in departments],
+        "department_choices": _department_choices(departments),
         "classification_choices": [(c, c) for c in classification_options],
         "assignee_choices": assignee_choices,
         "departments": departments,
@@ -727,15 +742,14 @@ def overview_modal_view(request):
         date_from=date_from,
         date_to=date_to,
     )
-    options = _build_filter_options()
     return _no_store(
         render(
             request,
             "tickets/partials/overview_modal.html",
             {
                 "analytics": analytics,
-                "department_choices": options["department_choices"],
-                "status_choices": options["status_choices"],
+                "department_choices": _department_choices(Department.objects.filter(is_active=True)),
+                "status_choices": _status_choices(_status_options()),
                 "selected_dept_ids": dept_values,
                 "open_age_options": OPEN_AGE_OPTIONS,
             },

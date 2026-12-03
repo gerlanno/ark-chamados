@@ -5,6 +5,7 @@ recuperação; ``event_value`` distingue os dois. O problema abre um chamado no 
 recuperação do mesmo evento só acrescenta uma nota de sistema — nunca encerra o chamado.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -35,6 +36,10 @@ SEVERITY_TO_PRIORITY = {
     "0": Ticket.Priority.LOW,  # Not classified
 }
 
+# Macro do Zabbix não expandida (ex.: ``{EVENT.RECOVERY.DATE}``, ``{$ZABBIX.URL}``). Mesmo padrão
+# de ``cleanValue`` em docs/zabbix/ark_media_type.js — manter os dois alinhados.
+UNEXPANDED_MACRO_RE = re.compile(r"^\{[A-Z0-9_.$#]+\}$")
+
 RESULT_CREATED = "created"
 RESULT_DUPLICATE = "duplicate"
 RESULT_NOTE_ADDED = "note_added"
@@ -53,11 +58,15 @@ class ZabbixResult:
 
 
 def _clean(value) -> str:
-    """Normaliza um valor do payload; macro não expandida (``{EVENT.X}``) vira vazio."""
+    """Normaliza um valor do payload; macro não expandida (``{EVENT.X}``) vira vazio.
+
+    Só o formato de macro é esvaziado: textos livres entre chaves (ex.: um JSON na mensagem)
+    são preservados.
+    """
     if value is None:
         return ""
     text = str(value).strip()
-    if text.startswith("{") and text.endswith("}"):
+    if UNEXPANDED_MACRO_RE.match(text):
         return ""
     return text
 
@@ -113,6 +122,7 @@ def _build_description(data: dict, event_at: datetime | None) -> str:
         ("Host", data.get("host_name", "")),
         ("IP", data.get("host_ip", "")),
         ("Problema", data.get("event_name", "")),
+        ("Descrição do trigger", data.get("trigger_description", "")),
         ("Gravidade", data.get("event_severity", "")),
         ("Início", started),
         ("Dados", data.get("event_opdata", "")),

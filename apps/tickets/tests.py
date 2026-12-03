@@ -1140,6 +1140,24 @@ class ZabbixIntegrationTests(TestCase):
         # Sem alert_message, a descrição começa pelo nome do evento.
         self.assertTrue(r.ticket.description.startswith("FALHA"))
 
+    def test_description_includes_trigger_description_when_present(self):
+        r = handle_zabbix_event(self._payload(trigger_description="Perda de ICMP por 3 minutos"))
+        self.assertIn("Descrição do trigger: Perda de ICMP por 3 minutos", r.ticket.description)
+        r2 = handle_zabbix_event(self._payload(event_id="9002"))
+        self.assertNotIn("Descrição do trigger", r2.ticket.description)
+
+    def test_clean_empties_only_unexpanded_macros(self):
+        self.assertEqual(zabbix._clean("{EVENT.RECOVERY.DATE}"), "")
+        self.assertEqual(zabbix._clean("{$ZABBIX.URL}"), "")
+        self.assertEqual(zabbix._clean("  {EVENT.ID}  "), "")
+        # Texto livre entre chaves (ex.: JSON na mensagem) é preservado.
+        self.assertEqual(zabbix._clean('{"status": "down"}'), '{"status": "down"}')
+        self.assertEqual(zabbix._clean("{json qualquer}"), "{json qualquer}")
+
+    def test_alert_message_with_braces_is_kept_in_description(self):
+        r = handle_zabbix_event(self._payload(alert_message='{"porta": "ge-0/0/1", "status": "down"}'))
+        self.assertTrue(r.ticket.description.startswith('{"porta": "ge-0/0/1", "status": "down"}'))
+
     def test_severity_mapping(self):
         cases = {
             "5": Ticket.Priority.HIGH,
@@ -1349,15 +1367,18 @@ class ZabbixWebhookViewTests(TestCase):
         self.assertEqual(Ticket.objects.count(), 0)
 
     def test_rejects_missing_or_wrong_token(self):
-        for token in (None, "x", ""):
-            with self.subTest(token=token):
-                resp = self._post(token=token)
-                self.assertEqual(resp.status_code, 401)
-                self.assertIn("error", resp.json())
-        resp = self.client.post(
-            self.url, data=json.dumps(self._payload()), content_type="application/json", HTTP_AUTHORIZATION="tok"
-        )
+        # assertLogs também mantém a saída dos testes limpa (o aviso de token é esperado).
+        with self.assertLogs("apps.tickets.views", level="WARNING") as logs:
+            for token in (None, "x", ""):
+                with self.subTest(token=token):
+                    resp = self._post(token=token)
+                    self.assertEqual(resp.status_code, 401)
+                    self.assertIn("error", resp.json())
+            resp = self.client.post(
+                self.url, data=json.dumps(self._payload()), content_type="application/json", HTTP_AUTHORIZATION="tok"
+            )
         self.assertEqual(resp.status_code, 401)
+        self.assertEqual(len(logs.output), 4)
         self.assertEqual(Ticket.objects.count(), 0)
 
     def test_rejects_get(self):
@@ -1852,6 +1873,17 @@ class OverviewFilterTests(TestCase):
         self.assertRegex(html, r'<option value="2h"\s+selected')
         self.assertRegex(html, r'name="status"\s+value="__GROUP_OPEN__"\s+class="[^"]*"\s+checked')
 
+    def test_overview_modal_does_not_build_full_filter_options(self):
+        # A Visão Geral só precisa de departamentos e status; não monta as opções da fila inteira.
+        self._create(self.dept_a)
+        self.client.force_login(self.manager)
+        with mock.patch("apps.tickets.views._build_filter_options", side_effect=AssertionError):
+            resp = self.client.get(reverse("tickets:overview_modal"))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertRegex(html, r'name="department"\s+value="%d"' % self.dept_a.id)
+        self.assertRegex(html, r'name="status"\s+value="__GROUP_DONE__"')
+
     def test_overview_modal_single_department_header(self):
         self._create(self.dept_a)
         self.client.force_login(self.manager)
@@ -1860,3 +1892,35 @@ class OverviewFilterTests(TestCase):
         resp = self.client.get(reverse("tickets:overview_modal"))
         self.assertContains(resp, "Todos os departamentos")
         self.assertContains(resp, "Detalhamento por Departamento Solucionador")
+
+
+class LoggingSettingsTests(TestCase):
+    """LOGGING de produção: INFO de ``apps`` vai para o stdout; nos testes fica o padrão do Django."""
+
+    def _load_settings(self, argv):
+        import importlib.util
+
+        from django.conf import settings as dj_settings
+
+        path = Path(dj_settings.BASE_DIR) / "config" / "settings.py"
+        spec = importlib.util.spec_from_file_location("_ark_settings_probe", path)
+        module = importlib.util.module_from_spec(spec)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("sys.argv", argv), mock.patch.dict(
+            "os.environ", {"ARK_DATA_DIR": tmp, "DJANGO_DEBUG": "True"}
+        ):
+            spec.loader.exec_module(module)
+        return module
+
+    def test_production_logging_sends_apps_info_to_stdout(self):
+        module = self._load_settings(["manage.py", "runserver"])
+        self.assertFalse(module.TESTING)
+        logging_cfg = module.LOGGING
+        self.assertEqual(logging_cfg["loggers"]["apps"]["level"], "INFO")
+        self.assertIn("console", logging_cfg["loggers"]["apps"]["handlers"])
+        self.assertEqual(logging_cfg["handlers"]["console"]["stream"], "ext://sys.stdout")
+        self.assertEqual(logging_cfg["root"]["level"], "WARNING")
+
+    def test_logging_not_customized_when_testing(self):
+        module = self._load_settings(["manage.py", "test"])
+        self.assertTrue(module.TESTING)
+        self.assertFalse(hasattr(module, "LOGGING"))

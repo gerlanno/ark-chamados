@@ -236,6 +236,31 @@
       true
     );
 
+    // Painel aberto pausa o auto-refresh da fila; por isso ele fecha quando o foco sai do
+    // componente pelo teclado (Tab) ou quando a janela perde o foco. Cliques do mouse ficam
+    // com o handler de clique acima (que distingue o clique no fundo do modal), então o
+    // focusout causado por um clique é ignorado.
+    let multiPointerDown = false;
+    document.addEventListener('pointerdown', () => { multiPointerDown = true; }, true);
+    document.addEventListener('pointerup', () => { multiPointerDown = false; }, true);
+    document.addEventListener('pointercancel', () => { multiPointerDown = false; }, true);
+
+    document.addEventListener('focusout', (e) => {
+      const root = e.target.closest && e.target.closest('.ark-multi');
+      if (!root || multiPointerDown) return;
+      const panel = root.querySelector('.ark-multi-panel');
+      if (!panel || panel.classList.contains('hidden')) return;
+      if (e.relatedTarget && root.contains(e.relatedTarget)) return;
+      // Decide depois que o foco assentar: se o componente foi trocado pelo htmx (Visão Geral
+      // re-renderiza o form e reabre o painel no componente novo), o antigo já saiu do DOM.
+      setTimeout(() => {
+        if (!root.isConnected) return;
+        const active = document.activeElement;
+        if (document.hasFocus() && active && root.contains(active)) return;
+        closeMultiPanel(root);
+      }, 0);
+    });
+
     // O campo de busca do painel não tem name, mas o "change" dele subiria até o form
     // (hx-trigger="change") e dispararia uma consulta à toa.
     document.addEventListener(
