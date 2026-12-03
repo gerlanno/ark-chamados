@@ -13,6 +13,7 @@ services:
       ARK_ADMIN_EMAIL: "admin@ark.com"
       ARK_ADMIN_NAME: "Administrador"
       ARK_ADMIN_PASSWORD: "${ARK_ADMIN_PASSWORD:-troque-esta-senha-local}"
+      ARK_ZABBIX_TOKEN: "${ARK_ZABBIX_TOKEN:-}"
       PORT: "8472"
       GUNICORN_WORKERS: "2"
       GUNICORN_THREADS: "4"

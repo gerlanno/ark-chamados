@@ -17,6 +17,51 @@ IN_PROGRESS_STATUS_FILTER = (
     & ~Q(status=Ticket.Status.CANCELED)
 )
 
+# Chaves da fila que aceitam vários valores (?status=A&status=B). Dentro da chave os valores
+# são combinados com OU; entre chaves diferentes, com E.
+MULTI_VALUE_FILTER_KEYS = ("status", "priority", "solver_department", "classification", "assignee")
+
+STATUS_GROUP_FILTERS = {
+    "__GROUP_OPEN__": OPEN_STATUS_FILTER,
+    "__GROUP_PROGRESS__": IN_PROGRESS_STATUS_FILTER,
+    "__GROUP_DONE__": DONE_STATUS_FILTER,
+}
+
+
+def get_multi(params, key: str) -> list[str]:
+    """Lê os valores de uma chave multivalor.
+
+    Aceita QueryDict (usa getlist) ou dict comum (valor lista/tupla ou str). Descarta vazios
+    e "ALL" e remove duplicatas mantendo a ordem. Lista vazia significa "sem filtro".
+    """
+    if hasattr(params, "getlist"):
+        raw_values = params.getlist(key)
+    else:
+        raw = params.get(key)
+        if raw is None:
+            raw_values = []
+        elif isinstance(raw, (list, tuple)):
+            raw_values = list(raw)
+        else:
+            raw_values = [raw]
+
+    values: list[str] = []
+    for raw in raw_values:
+        val = str(raw or "").strip()
+        if val and val != "ALL" and val not in values:
+            values.append(val)
+    return values
+
+
+def status_q(values: list[str]) -> Q | None:
+    """OU entre os grupos de status e os status específicos; None quando não há valores."""
+    if not values:
+        return None
+    combined = Q()
+    for val in values:
+        combined |= STATUS_GROUP_FILTERS.get(val, Q(status=val))
+    return combined
+
 
 def _parse_iso_date(raw: str) -> date | None:
     val = (raw or "").strip()
@@ -64,41 +109,48 @@ def filter_tickets_queryset(params, user: User) -> QuerySet[Ticket]:
             | Q(subject__icontains=query)
         )
 
-    status = (params.get("status") or "ALL").strip()
-    if status == "__GROUP_OPEN__":
-        qs = qs.filter(OPEN_STATUS_FILTER)
-    elif status == "__GROUP_PROGRESS__":
-        qs = qs.filter(IN_PROGRESS_STATUS_FILTER)
-    elif status == "__GROUP_DONE__":
-        qs = qs.filter(DONE_STATUS_FILTER)
-    elif status and status != "ALL":
-        qs = qs.filter(status=status)
+    status_filter = status_q(get_multi(params, "status"))
+    if status_filter is not None:
+        qs = qs.filter(status_filter)
 
-    priority = (params.get("priority") or "ALL").strip()
-    if priority and priority != "ALL":
-        qs = qs.filter(priority=priority)
+    priorities = get_multi(params, "priority")
+    if priorities:
+        qs = qs.filter(priority__in=priorities)
 
-    solver_dept = (params.get("solver_department") or "ALL").strip()
-    if solver_dept and solver_dept != "ALL":
-        if solver_dept.isdigit():
-            qs = qs.filter(solver_department_id=int(solver_dept))
-        else:
-            qs = qs.filter(solver_department__name=solver_dept)
+    solver_depts = get_multi(params, "solver_department")
+    if solver_depts:
+        dept_ids = [int(v) for v in solver_depts if v.isdigit()]
+        dept_names = [v for v in solver_depts if not v.isdigit()]
+        dept_q = Q()
+        if dept_ids:
+            dept_q |= Q(solver_department_id__in=dept_ids)
+        if dept_names:
+            dept_q |= Q(solver_department__name__in=dept_names)
+        qs = qs.filter(dept_q)
 
-    classification = (params.get("classification") or "ALL").strip()
-    if classification and classification != "ALL":
-        qs = qs.filter(classification=classification)
+    classifications = get_multi(params, "classification")
+    if classifications:
+        qs = qs.filter(classification__in=classifications)
 
-    assignee = (params.get("assignee") or "ALL").strip()
-    if assignee == "__ME__":
-        qs = qs.filter(assignee_id=user.id)
-    elif assignee == "__UNASSIGNED__":
-        qs = qs.filter(assignee__isnull=True)
-    elif assignee and assignee != "ALL":
-        if assignee.isdigit():
-            qs = qs.filter(assignee_id=int(assignee))
-        else:
-            qs = qs.filter(assignee__name=assignee)
+    assignees = get_multi(params, "assignee")
+    if assignees:
+        assignee_q = Q()
+        assignee_ids = []
+        assignee_names = []
+        for val in assignees:
+            if val == "__ME__":
+                assignee_q |= Q(assignee_id=user.id)
+            elif val == "__UNASSIGNED__":
+                assignee_q |= Q(assignee__isnull=True)
+            elif val.isdigit():
+                assignee_ids.append(int(val))
+            else:
+                assignee_names.append(val)
+        if assignee_ids:
+            assignee_q |= Q(assignee_id__in=assignee_ids)
+        if assignee_names:
+            assignee_q |= Q(assignee__name__in=assignee_names)
+        qs = qs.filter(assignee_q)
 
     bdesk = (params.get("bdesk") or "ALL").strip()
     if bdesk == "__WITH_BDESK__":

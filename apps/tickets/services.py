@@ -432,6 +432,28 @@ def _process_uploaded_file(uploaded_file) -> tuple[ContentFile, str, str, int]:
     return ContentFile(raw_bytes, name=storage_name), original_name, detected_type[:120], len(raw_bytes)
 
 
+def add_system_note(
+    *,
+    ticket: Ticket,
+    actor: User,
+    text: str,
+    metadata: dict | None = None,
+) -> TicketEvent:
+    """Inclui anotação de sistema (ex.: integração Zabbix) no histórico do chamado.
+
+    Diferente de ``add_ticket_note``, não exige responsável e vale também para chamados
+    encerrados ou excluídos: serve apenas para registrar o fato na auditoria.
+    """
+    return TicketEvent.objects.create(
+        ticket=ticket,
+        event_type=TicketEvent.EventType.NOTE,
+        actor=actor,
+        actor_name=actor.name,
+        message=(text or "").strip(),
+        metadata={**(metadata or {}), "system": True},
+    )
+
+
 @transaction.atomic
 def add_ticket_note(
     *,

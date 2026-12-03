@@ -392,3 +392,29 @@ class AccountsTests(TestCase):
         self.assertIn("_auth_user_id", self.client.session)
         self.common_user.refresh_from_db()
         self.assertTrue(self.common_user.check_password("NovaSenha@2026"))
+
+    def test_zabbix_system_user_hidden_from_user_management(self):
+        zabbix_user = User.objects.get(email="zabbix@ark.local")
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse("accounts:users_modal"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "ana@ark.com")
+        self.assertNotContains(resp, "zabbix@ark.local")
+        self.assertNotIn(zabbix_user, resp.context["users_list"])
+
+    def test_zabbix_system_user_cannot_be_managed_by_id(self):
+        zabbix_user = User.objects.get(email="zabbix@ark.local")
+        password_hash = zabbix_user.password
+        self.client.force_login(self.admin)
+        for name, data in (
+            ("accounts:user_toggle_active", {}),
+            ("accounts:user_reset_password", {}),
+            ("accounts:user_change_role", {"role": User.Role.ADMIN}),
+        ):
+            with self.subTest(view=name):
+                resp = self.client.post(reverse(name, args=[zabbix_user.id]), data)
+                self.assertEqual(resp.status_code, 404)
+        zabbix_user.refresh_from_db()
+        self.assertFalse(zabbix_user.is_active)
+        self.assertEqual(zabbix_user.password, password_hash)
+        self.assertEqual(zabbix_user.role, User.Role.USER)

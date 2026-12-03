@@ -154,6 +154,10 @@ class Ticket(models.Model):
         CHANGE = "Mudança", "Mudança"
         QUESTION = "Dúvida", "Dúvida"
 
+    class Source(models.TextChoices):
+        MANUAL = "manual", "Manual"
+        ZABBIX = "zabbix", "Zabbix"
+
     UNIVERSAL_STATUSES = (
         Status.OPEN,
         Status.IN_PROGRESS,
@@ -243,10 +247,29 @@ class Ticket(models.Model):
         verbose_name="Excluído por",
     )
 
+    # Origem do chamado: aberto à mão pela equipe ou criado por integração (ex.: alerta do Zabbix).
+    source = models.CharField(
+        "Origem",
+        max_length=20,
+        choices=Source.choices,
+        default=Source.MANUAL,
+        db_index=True,
+    )
+    # ID do evento no sistema de origem (eventid do Zabbix). Vazio em chamados manuais.
+    external_event_id = models.CharField("ID do evento externo", max_length=64, blank=True, default="")
+
     class Meta:
         verbose_name = "Chamado"
         verbose_name_plural = "Chamados"
         ordering = ["-created_at", "-id"]
+        constraints = [
+            # O mesmo evento externo não pode gerar dois chamados (idempotência da integração).
+            models.UniqueConstraint(
+                fields=["source", "external_event_id"],
+                condition=~models.Q(external_event_id=""),
+                name="uniq_ticket_source_external_event",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.protocol} — {self.subject}"

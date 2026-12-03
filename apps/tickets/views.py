@@ -1,21 +1,25 @@
+import hmac
 import json
+import logging
 from pathlib import Path
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.template.loader import render_to_string
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import User
 
-from .analytics import build_overview_analytics
+from .analytics import OPEN_AGE_OPTIONS, build_overview_analytics
 from .export import EXPORT_COLUMNS, build_tickets_csv_response
-from .filters import filter_tickets_queryset, get_kpi_counts
+from .filters import MULTI_VALUE_FILTER_KEYS, filter_tickets_queryset, get_kpi_counts, get_multi
 from .forms import CloseTicketForm, EditTicketDetailsForm, NewTicketForm
 from .models import (
     ClosureClassification,
@@ -41,6 +45,9 @@ from .services import (
     update_bdesk_ticket,
     update_ticket_details,
 )
+from .zabbix import RESULT_CREATED, ZabbixPayloadError, handle_zabbix_event
+
+logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 25
 
@@ -54,22 +61,23 @@ def _get_active_ticket_or_404(ticket_id: int) -> Ticket:
     return get_object_or_404(Ticket, pk=ticket_id, is_deleted=False)
 
 
-def _build_filter_state(params) -> dict[str, str]:
+def _build_filter_state(params) -> dict[str, str | list[str]]:
+    """Estado dos filtros da fila: listas nas chaves multivalor ([] = sem filtro), str nas demais."""
     sort_val = (params.get("sort") or "newest").strip()
     if sort_val not in ("newest", "oldest"):
         sort_val = "newest"
-    return {
-        "q": (params.get("q") or "").strip(),
-        "status": (params.get("status") or "ALL").strip() or "ALL",
-        "priority": (params.get("priority") or "ALL").strip() or "ALL",
-        "solver_department": (params.get("solver_department") or "ALL").strip() or "ALL",
-        "classification": (params.get("classification") or "ALL").strip() or "ALL",
-        "assignee": (params.get("assignee") or "ALL").strip() or "ALL",
-        "bdesk": (params.get("bdesk") or "ALL").strip() or "ALL",
-        "date_from": (params.get("date_from") or "").strip(),
-        "date_to": (params.get("date_to") or "").strip(),
-        "sort": sort_val,
-    }
+    state: dict[str, str | list[str]] = {"q": (params.get("q") or "").strip()}
+    for key in MULTI_VALUE_FILTER_KEYS:
+        state[key] = get_multi(params, key)
+    state.update(
+        {
+            "bdesk": (params.get("bdesk") or "ALL").strip() or "ALL",
+            "date_from": (params.get("date_from") or "").strip(),
+            "date_to": (params.get("date_to") or "").strip(),
+            "sort": sort_val,
+        }
+    )
+    return state
 
 
 def _build_list_context(request, params=None) -> dict:
@@ -89,9 +97,41 @@ def _build_list_context(request, params=None) -> dict:
         "page_obj": page_obj,
         "tickets_total_filtered": paginator.count,
         "filter_state": filter_state,
-        "filter_querystring": urlencode(query_params),
+        "filter_querystring": urlencode(query_params, doseq=True),
         "kpis": get_kpi_counts(),
     }
+
+
+def _status_options() -> list[str]:
+    """Status universais seguidos dos status já usados em chamados ativos, sem repetição."""
+    used_statuses = list(
+        Ticket.objects.filter(is_deleted=False)
+        .values_list("status", flat=True)
+        .distinct()
+        .order_by("status")
+    )
+    status_options: list[str] = []
+    seen_st: set[str] = set()
+    for s in [*Ticket.UNIVERSAL_STATUSES, *used_statuses]:
+        if s and s not in seen_st:
+            seen_st.add(s)
+            status_options.append(s)
+    return status_options
+
+
+def _status_choices(status_options: list[str]) -> list[tuple[str, str]]:
+    """Lista (valor, rótulo) de status do componente de seleção múltipla, com os grupos no topo."""
+    return [
+        ("__GROUP_OPEN__", "Em Aberto (todos)"),
+        ("__GROUP_PROGRESS__", "Em Andamento (todos)"),
+        ("__GROUP_DONE__", "Concluídos / Encerrados"),
+        *[(s, s) for s in status_options],
+    ]
+
+
+def _department_choices(departments) -> list[tuple[str, str]]:
+    """Lista (id em texto, nome) dos departamentos para o componente de seleção múltipla."""
+    return [(str(d.id), d.name) for d in departments]
 
 
 def _build_filter_options() -> dict:
@@ -107,18 +147,7 @@ def _build_filter_options() -> dict:
         .order_by("bdesk_ticket")
     )
 
-    used_statuses = list(
-        Ticket.objects.filter(is_deleted=False)
-        .values_list("status", flat=True)
-        .distinct()
-        .order_by("status")
-    )
-    status_options: list[str] = []
-    seen_st: set[str] = set()
-    for s in [*Ticket.UNIVERSAL_STATUSES, *used_statuses]:
-        if s and s not in seen_st:
-            seen_st.add(s)
-            status_options.append(s)
+    status_options = _status_options()
 
     opening_names = list(
         OpeningClassification.objects.filter(is_active=True)
@@ -134,7 +163,20 @@ def _build_filter_options() -> dict:
     )
     classification_options = sorted({*opening_names, *used_classifications} - {""})
 
+    # Listas (valor, rótulo) do componente de seleção múltipla (multi_select_filter.html).
+    # Valores sempre em texto, para casar com as listas de filter_state.
+    assignee_choices = [
+        ("__ME__", "Atribuídos a mim"),
+        ("__UNASSIGNED__", "Não atribuídos"),
+        *[(str(u.id), u.name) for u in assignee_users],
+    ]
+
     return {
+        "status_choices": _status_choices(status_options),
+        "priority_choices": [(str(v), label) for v, label in Ticket.Priority.choices],
+        "department_choices": _department_choices(departments),
+        "classification_choices": [(c, c) for c in classification_options],
+        "assignee_choices": assignee_choices,
         "departments": departments,
         "assignee_users": assignee_users,
         "bdesk_codes": bdesk_codes,
@@ -686,13 +728,17 @@ def overview_modal_view(request):
     if not request.user.can_view_overview:
         raise PermissionDenied("Apenas gestores e administradores podem acessar a Visão Geral.")
 
-    dept_raw = (request.GET.get("department") or "").strip()
-    dept_id = int(dept_raw) if dept_raw.isdigit() else None
+    # Departamento e status aceitam vários valores; ids não numéricos são ignorados.
+    dept_values = [v for v in get_multi(request.GET, "department") if v.isdigit()]
+    statuses = get_multi(request.GET, "status")
+    open_age = (request.GET.get("open_age") or "").strip()
     date_from = (request.GET.get("date_from") or "").strip()
     date_to = (request.GET.get("date_to") or "").strip()
 
     analytics = build_overview_analytics(
-        department_id=dept_id,
+        department_ids=[int(v) for v in dept_values],
+        statuses=statuses,
+        open_age=open_age,
         date_from=date_from,
         date_to=date_to,
     )
@@ -702,8 +748,10 @@ def overview_modal_view(request):
             "tickets/partials/overview_modal.html",
             {
                 "analytics": analytics,
-                "departments": Department.objects.filter(is_active=True),
-                "selected_dept_id": dept_raw,
+                "department_choices": _department_choices(Department.objects.filter(is_active=True)),
+                "status_choices": _status_choices(_status_options()),
+                "selected_dept_ids": dept_values,
+                "open_age_options": OPEN_AGE_OPTIONS,
             },
         )
     )
@@ -739,3 +787,54 @@ def export_csv_view(request):
     selected_keys = request.GET.getlist("columns")
     delimiter = request.GET.get("delimiter", ";")
     return build_tickets_csv_response(qs, selected_keys=selected_keys, delimiter=delimiter)
+
+
+def _log_safe(value) -> str:
+    """Troca caracteres não imprimíveis (CR, LF, ESC...) por espaço, evitando injeção de linhas no log."""
+    return "".join(ch if ch.isprintable() else " " for ch in str(value))
+
+
+@csrf_exempt
+@require_POST
+def zabbix_webhook_view(request):
+    """Recebe eventos da mídia webhook do Zabbix (autenticação por token Bearer)."""
+    token = settings.ARK_ZABBIX_TOKEN
+    if not token:
+        return JsonResponse({"error": "integração Zabbix desativada"}, status=503)
+
+    provided = request.headers.get("Authorization", "")
+    if not hmac.compare_digest(provided.encode(), f"Bearer {token}".encode()):
+        logger.warning("Webhook Zabbix: token ausente ou inválido.")
+        return JsonResponse({"error": "não autorizado"}, status=401)
+
+    try:
+        payload = json.loads(request.body)
+    except ValueError:
+        return JsonResponse({"error": "JSON inválido."}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"error": "O corpo deve ser um objeto JSON."}, status=400)
+
+    try:
+        outcome = handle_zabbix_event(payload)
+    except ZabbixPayloadError as exc:
+        logger.info("Webhook Zabbix: payload inválido (%s).", exc)
+        return JsonResponse({"error": str(exc)}, status=400)
+    except (Department.DoesNotExist, User.DoesNotExist):
+        logger.exception("Webhook Zabbix: departamento SUPORTE GRC ou usuário Zabbix ausente.")
+        return JsonResponse({"error": "configuração da integração ausente"}, status=500)
+
+    ticket = outcome.ticket
+    logger.info(
+        "Webhook Zabbix: event_id=%s result=%s protocol=%s",
+        _log_safe(payload.get("event_id", ""))[:64],
+        outcome.result,
+        ticket.protocol if ticket else "-",
+    )
+    body = {
+        "result": outcome.result,
+        "protocol": ticket.protocol if ticket else None,
+        "ticket_id": ticket.pk if ticket else None,
+    }
+    if outcome.reason:
+        body["reason"] = outcome.reason
+    return JsonResponse(body, status=201 if outcome.result == RESULT_CREATED else 200)
