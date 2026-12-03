@@ -47,7 +47,7 @@
 
 ## Parte 1 — Zabbix
 
-### Tarefa 1: Campos de origem e usuário de sistema
+### Task 1: Campos de origem e usuário de sistema
 
 **Arquivos:**
 - Modificar: `apps/tickets/models.py` (classe `Ticket`)
@@ -89,7 +89,7 @@ class ZabbixIntegrationTests(TestCase):
 - [ ] **Passo 4:** `python manage.py makemigrations --check --dry-run` não acusa nada; os testes da classe passam.
 - [ ] **Passo 5:** Commit (`feat: campos de origem externa e usuário de sistema Zabbix`).
 
-### Tarefa 2: Regras da integração (`zabbix.py` + nota de sistema)
+### Task 2: Regras da integração (`zabbix.py` + nota de sistema)
 
 **Arquivos:**
 - Modificar: `apps/tickets/services.py` (nova `add_system_note`)
@@ -167,7 +167,7 @@ def test_invalid_payload_raises(self):  # sem event_id; event_value "7" → Zabb
 - [ ] **Passo 5:** Rodar os testes da classe; todos passam.
 - [ ] **Passo 6:** Commit (`feat: regras da integração Zabbix e nota de sistema`).
 
-### Tarefa 3: Rota HTTP do webhook
+### Task 3: Rota HTTP do webhook
 
 **Arquivos:**
 - Modificar: `config/settings.py` (acrescentar `ARK_ZABBIX_TOKEN = os.environ.get("ARK_ZABBIX_TOKEN", "").strip()`)
@@ -203,7 +203,7 @@ def test_created_ticket_shows_in_queue_for_logged_user(self):
 - [ ] **Passo 4:** Rodar `ZabbixWebhookViewTests` e `ZabbixIntegrationTests`; tudo passa.
 - [ ] **Passo 5:** Commit (`feat: rota POST /api/integracoes/zabbix/`).
 
-### Tarefa 4: Selo "Zabbix" e material de configuração
+### Task 4: Selo "Zabbix" e material de configuração
 
 **Arquivos:**
 - Modificar: `templates/tickets/partials/ticket_table.html` (ao lado do protocolo, depois do selo Bdesk)
@@ -242,7 +242,7 @@ def test_zabbix_badge_in_list_and_detail(self):
 
 ## Parte 2 — Filtros múltiplos
 
-### Tarefa 5: Backend dos filtros multivalor (fila + CSV)
+### Task 5: Backend dos filtros multivalor (fila + CSV)
 
 **Arquivos:**
 - Modificar: `apps/tickets/filters.py`, `apps/tickets/views.py:57-95` (`_build_filter_state`, `_build_list_context`)
@@ -281,7 +281,7 @@ def test_oob_assignee_select_keeps_checked_values(self):
 - [ ] **Passo 5:** Rodar a suíte completa `python manage.py test`. Tudo verde, inclusive os testes antigos de filtro.
 - [ ] **Passo 6:** Commit (`feat: filtros de seleção múltipla no backend da fila`).
 
-### Tarefa 6: Componente de seleção múltipla na fila
+### Task 6: Componente de seleção múltipla na fila
 
 **Arquivos:**
 - Criar: `templates/tickets/partials/multi_select_filter.html`
@@ -318,7 +318,7 @@ def test_oob_assignee_select_keeps_checked_values(self):
   - (g) console sem erros.
 - [ ] **Passo 5:** Commit (`feat: componente de seleção múltipla nos filtros da fila`).
 
-### Tarefa 7: Visão Geral — vários departamentos, status e tempo em aberto
+### Task 7: Visão Geral — vários departamentos, status e tempo em aberto
 
 **Arquivos:**
 - Modificar: `apps/tickets/analytics.py` (`build_overview_analytics`), `apps/tickets/views.py:684-709` (`overview_modal_view`), `templates/tickets/partials/overview_modal.html`
@@ -359,7 +359,7 @@ def test_overview_modal_renders_filters(self):    # gestor GET com 2 depts → 2
 - [ ] **Passo 5:** Rodar `npm run build:css` e a suíte completa (verde).
 - [ ] **Passo 6:** Commit (`feat: Visão Geral com vários departamentos, status e tempo em aberto`).
 
-### Tarefa 8: Verificação final ponta a ponta
+### Task 8: Verificação final ponta a ponta
 
 - [ ] **Passo 1:** Rodar `python manage.py test` (suíte inteira verde) e `python manage.py makemigrations --check --dry-run` (sem pendências).
 - [ ] **Passo 2:** Subir o servidor `ark-teste` com `ARK_ZABBIX_TOKEN` definido na env da config. Fazer o POST do problema com `curl`, como no exemplo do README, e conferir:
