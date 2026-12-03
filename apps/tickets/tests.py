@@ -7,6 +7,7 @@ from io import BytesIO, StringIO
 from pathlib import Path
 
 from datetime import timedelta
+from unittest import mock
 
 from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -31,6 +32,7 @@ from .models import (
 from .services import (
     TicketPermissionError,
     TicketRuleError,
+    add_system_note,
     add_ticket_note,
     assign_ticket_to_user,
     change_ticket_status,
@@ -42,6 +44,14 @@ from .services import (
     transfer_ticket_department,
     update_bdesk_ticket,
     update_ticket_details,
+)
+from . import zabbix
+from .zabbix import (
+    ZabbixPayloadError,
+    get_zabbix_user,
+    handle_zabbix_event,
+    parse_zabbix_datetime,
+    priority_from_severity,
 )
 
 
@@ -1053,3 +1063,230 @@ class ZabbixIntegrationTests(TestCase):
         t2 = self._create()
         self.assertEqual(t1.external_event_id, t2.external_event_id)
         self.assertEqual(t1.source, t2.source)
+
+    # ---- Regras da integração (handle_zabbix_event) ----
+
+    def _payload(self, **overrides):
+        payload = {
+            "event_id": "9001",
+            "event_value": "1",
+            "alert_subject": "CLI | TELEBRAS.PGU.IPD.61979.693 | 10.168.228.198 - FALHA",
+            "alert_message": "Problema iniciado às 07:16:31 em 2026.12.03",
+            "host_name": "CLI | TELEBRAS.PGU.IPD.61979.693",
+            "host_ip": "10.168.228.198",
+            "event_name": "FALHA",
+            "trigger_description": "",
+            "event_opdata": "",
+            "event_nseverity": "4",
+            "event_severity": "High",
+            "event_date": "2026.12.03",
+            "event_time": "07:16:31",
+            "event_recovery_date": "{EVENT.RECOVERY.DATE}",
+            "event_recovery_time": "{EVENT.RECOVERY.TIME}",
+            "trigger_id": "555",
+            "event_tags": "cliente:telebras",
+            "zabbix_url": "https://zabbix.exemplo.com",
+        }
+        payload.update(overrides)
+        return payload
+
+    def _recovery_payload(self, **overrides):
+        params = dict(
+            event_value="0",
+            event_recovery_date="2026.12.03",
+            event_recovery_time="08:02:10",
+        )
+        params.update(overrides)
+        return self._payload(**params)
+
+    def _last_note(self, ticket):
+        return (
+            TicketEvent.objects.filter(ticket=ticket, event_type=TicketEvent.EventType.NOTE)
+            .order_by("-id")
+            .first()
+        )
+
+    def test_problem_creates_ticket_in_suporte_grc(self):
+        r = handle_zabbix_event(self._payload())
+        self.assertEqual(r.result, "created")
+        t = r.ticket
+        t.refresh_from_db()
+        self.assertEqual(t.solver_department.name, "SUPORTE GRC")
+        self.assertEqual(t.classification, "INDISPONIBILIDADE")
+        self.assertEqual(t.priority, Ticket.Priority.HIGH)
+        self.assertEqual(
+            (t.client_code, t.designator, t.contact_info, t.contact_email),
+            ("A IDENTIFICAR",) * 3 + ("",),
+        )
+        self.assertEqual((t.source, t.external_event_id), (Ticket.Source.ZABBIX, "9001"))
+        self.assertEqual(timezone.localtime(t.contact_at).strftime("%d/%m/%Y %H:%M:%S"), "03/12/2026 07:16:31")
+        self.assertEqual(t.created_by.email, "zabbix@ark.local")
+        self.assertEqual(t.subject, "CLI | TELEBRAS.PGU.IPD.61979.693 | 10.168.228.198 - FALHA")
+        self.assertIn("10.168.228.198", t.description)
+        self.assertNotIn("{EVENT.", t.description)
+        self.assertIn("--- Zabbix ---", t.description)
+        self.assertIn(
+            "https://zabbix.exemplo.com/tr_events.php?triggerid=555&eventid=9001", t.description
+        )
+        created = TicketEvent.objects.get(ticket=t, event_type=TicketEvent.EventType.CREATED)
+        self.assertEqual(created.actor.email, "zabbix@ark.local")
+        self.assertEqual(created.metadata["zabbix"]["event_id"], "9001")
+        self.assertEqual(created.metadata["protocol"], t.protocol)
+
+    def test_description_without_link_when_url_or_trigger_missing(self):
+        r = handle_zabbix_event(self._payload(zabbix_url="", alert_message=""))
+        self.assertNotIn("tr_events.php", r.ticket.description)
+        # Sem alert_message, a descrição começa pelo nome do evento.
+        self.assertTrue(r.ticket.description.startswith("FALHA"))
+
+    def test_severity_mapping(self):
+        cases = {
+            "5": Ticket.Priority.HIGH,
+            "4": Ticket.Priority.HIGH,
+            "3": Ticket.Priority.MEDIUM,
+            "2": Ticket.Priority.LOW,
+            "1": Ticket.Priority.LOW,
+            "0": Ticket.Priority.LOW,
+            "": Ticket.Priority.MEDIUM,
+            "x": Ticket.Priority.MEDIUM,
+            None: Ticket.Priority.MEDIUM,
+            "{EVENT.NSEVERITY}": Ticket.Priority.MEDIUM,
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(priority_from_severity(raw), expected)
+
+    def test_subject_falls_back_and_is_truncated(self):
+        r = handle_zabbix_event(self._payload(alert_subject=""))
+        self.assertEqual(r.ticket.subject, "CLI | CLI | TELEBRAS.PGU.IPD.61979.693 | 10.168.228.198 - FALHA")
+        r2 = handle_zabbix_event(self._payload(event_id="9002", alert_subject="A" * 300))
+        r2.ticket.refresh_from_db()
+        self.assertEqual(len(r2.ticket.subject), 200)
+
+    def test_future_or_unparseable_event_time_uses_now(self):
+        future = timezone.localtime() + timedelta(days=2)
+        cases = [
+            ("9101", future.strftime("%Y.%m.%d"), future.strftime("%H:%M:%S")),
+            ("9102", "{EVENT.DATE}", "{EVENT.TIME}"),
+            ("9103", "03/12/2026", "lixo"),
+            ("9104", "", ""),
+        ]
+        for event_id, date_str, time_str in cases:
+            with self.subTest(event_id=event_id):
+                before = timezone.now()
+                r = handle_zabbix_event(self._payload(event_id=event_id, event_date=date_str, event_time=time_str))
+                after = timezone.now()
+                self.assertEqual(r.result, "created")
+                self.assertGreaterEqual(r.ticket.contact_at, before)
+                self.assertLessEqual(r.ticket.contact_at, after)
+
+    def test_parse_zabbix_datetime(self):
+        dt = parse_zabbix_datetime("2026.12.03", "07:16:31")
+        self.assertTrue(timezone.is_aware(dt))
+        self.assertEqual(timezone.localtime(dt).strftime("%d/%m/%Y %H:%M:%S"), "03/12/2026 07:16:31")
+        self.assertIsNone(parse_zabbix_datetime("{EVENT.DATE}", "07:16:31"))
+        self.assertIsNone(parse_zabbix_datetime("", ""))
+        self.assertIsNone(parse_zabbix_datetime("2026.13.40", "07:16:31"))
+
+    def test_repeated_problem_returns_duplicate(self):
+        first = handle_zabbix_event(self._payload())
+        second = handle_zabbix_event(self._payload())
+        self.assertEqual(second.result, "duplicate")
+        self.assertEqual(second.ticket.pk, first.ticket.pk)
+        self.assertEqual(Ticket.objects.count(), 1)
+
+    def test_concurrent_duplicate_integrity_error_returns_duplicate(self):
+        # Simula a corrida: a busca inicial não acha o evento, mas outro POST já gravou
+        # o chamado. A constraint única dispara de verdade no UPDATE; o savepoint desfaz
+        # o chamado recém-criado e o handler devolve o chamado concorrente.
+        competitor = self._create()
+        Ticket.objects.filter(pk=competitor.pk).update(source=Ticket.Source.ZABBIX, external_event_id="9001")
+        with mock.patch.object(zabbix, "_find_event_ticket", side_effect=[None, competitor]) as find:
+            r = handle_zabbix_event(self._payload())
+        self.assertEqual(r.result, "duplicate")
+        self.assertEqual(r.ticket.pk, competitor.pk)
+        self.assertEqual(find.call_count, 2)
+        self.assertEqual(Ticket.objects.count(), 1)
+
+    def test_integrity_error_from_create_ticket_returns_duplicate(self):
+        competitor = self._create()
+        Ticket.objects.filter(pk=competitor.pk).update(source=Ticket.Source.ZABBIX, external_event_id="9001")
+        with mock.patch.object(zabbix, "_find_event_ticket", side_effect=[None, competitor]), mock.patch(
+            "apps.tickets.zabbix.create_ticket", side_effect=IntegrityError("unique")
+        ):
+            r = handle_zabbix_event(self._payload())
+        self.assertEqual(r.result, "duplicate")
+        self.assertEqual(r.ticket.pk, competitor.pk)
+
+    def test_recovery_adds_note_even_without_assignee(self):
+        created = handle_zabbix_event(self._payload())
+        self.assertIsNone(created.ticket.assignee_id)
+        r = handle_zabbix_event(self._recovery_payload())
+        self.assertEqual(r.result, "note_added")
+        self.assertEqual(r.ticket.pk, created.ticket.pk)
+        note = self._last_note(created.ticket)
+        self.assertEqual(note.actor.email, "zabbix@ark.local")
+        self.assertEqual(note.actor_name, "Zabbix (monitoramento)")
+        self.assertEqual(note.message, "Problema resolvido pelo monitoramento em 03/12/2026 08:02:10.")
+        self.assertTrue(note.metadata["zabbix_recovery"])
+        self.assertTrue(note.metadata["system"])
+        self.assertEqual(note.metadata["event_id"], "9001")
+
+    def test_recovery_on_closed_ticket_still_adds_note(self):
+        created = handle_zabbix_event(self._payload())
+        Ticket.objects.filter(pk=created.ticket.pk).update(is_closed=True, status=Ticket.Status.DONE)
+        r = handle_zabbix_event(self._recovery_payload())
+        self.assertEqual(r.result, "note_added")
+        self.assertIsNotNone(self._last_note(created.ticket))
+
+    def test_recovery_on_deleted_ticket_still_adds_note(self):
+        created = handle_zabbix_event(self._payload())
+        Ticket.objects.filter(pk=created.ticket.pk).update(is_deleted=True, deleted_at=timezone.now())
+        r = handle_zabbix_event(self._recovery_payload())
+        self.assertEqual(r.result, "note_added")
+
+    def test_recovery_without_recovery_time_uses_now(self):
+        handle_zabbix_event(self._payload())
+        r = handle_zabbix_event(
+            self._recovery_payload(event_recovery_date="{EVENT.RECOVERY.DATE}", event_recovery_time="")
+        )
+        self.assertEqual(r.result, "note_added")
+        self.assertTrue(self._last_note(r.ticket).message.startswith("Problema resolvido pelo monitoramento em "))
+
+    def test_repeated_recovery_returns_duplicate(self):
+        created = handle_zabbix_event(self._payload())
+        handle_zabbix_event(self._recovery_payload())
+        r = handle_zabbix_event(self._recovery_payload())
+        self.assertEqual(r.result, "duplicate")
+        self.assertEqual(
+            TicketEvent.objects.filter(ticket=created.ticket, event_type=TicketEvent.EventType.NOTE).count(), 1
+        )
+
+    def test_recovery_without_ticket_is_ignored(self):
+        r = handle_zabbix_event(self._recovery_payload(event_id="404"))
+        self.assertEqual(r.result, "ignored")
+        self.assertIsNone(r.ticket)
+        self.assertEqual(r.reason, "evento sem chamado no ARK")
+
+    def test_invalid_payload_raises(self):
+        for bad in (
+            self._payload(event_id=""),
+            self._payload(event_id="{EVENT.ID}"),
+            {k: v for k, v in self._payload().items() if k != "event_id"},
+            self._payload(event_value="7"),
+            self._payload(event_value=""),
+        ):
+            with self.subTest(bad=bad.get("event_id"), value=bad.get("event_value")):
+                with self.assertRaises(ZabbixPayloadError):
+                    handle_zabbix_event(bad)
+        self.assertEqual(Ticket.objects.count(), 0)
+
+    def test_add_system_note_ignores_assignee_and_closed_rules(self):
+        t = self._create()
+        Ticket.objects.filter(pk=t.pk).update(is_closed=True)
+        zabbix_user = get_zabbix_user()
+        event = add_system_note(ticket=t, actor=zabbix_user, text="Nota de sistema.", metadata={"x": 1})
+        self.assertEqual(event.event_type, TicketEvent.EventType.NOTE)
+        self.assertEqual(event.actor_name, "Zabbix (monitoramento)")
+        self.assertEqual(event.message, "Nota de sistema.")
+        self.assertEqual(event.metadata, {"x": 1, "system": True})
