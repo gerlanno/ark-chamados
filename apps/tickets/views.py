@@ -748,6 +748,11 @@ def export_csv_view(request):
     return build_tickets_csv_response(qs, selected_keys=selected_keys, delimiter=delimiter)
 
 
+def _log_safe(value) -> str:
+    """Troca caracteres não imprimíveis (CR, LF, ESC...) por espaço, evitando injeção de linhas no log."""
+    return "".join(ch if ch.isprintable() else " " for ch in str(value))
+
+
 @csrf_exempt
 @require_POST
 def zabbix_webhook_view(request):
@@ -780,7 +785,7 @@ def zabbix_webhook_view(request):
     ticket = outcome.ticket
     logger.info(
         "Webhook Zabbix: event_id=%s result=%s protocol=%s",
-        str(payload.get("event_id", ""))[:64],
+        _log_safe(payload.get("event_id", ""))[:64],
         outcome.result,
         ticket.protocol if ticket else "-",
     )

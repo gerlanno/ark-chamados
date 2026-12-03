@@ -1433,6 +1433,49 @@ class ZabbixWebhookViewTests(TestCase):
         self.assertNotIn("segredo-zbx-123", joined)
         self.assertNotIn("errado", joined)
 
+    def test_log_strips_control_chars_from_event_id(self):
+        with self.assertLogs("apps.tickets.views", level="INFO") as logs:
+            resp = self._post(self._payload(event_id="77\r\nWebhook Zabbix: FALSO\x1b[31m"))
+        self.assertEqual(resp.status_code, 201)
+        line = next(m for m in logs.output if "result=" in m)
+        self.assertNotIn("\r", line)
+        self.assertNotIn("\n", line)
+        self.assertNotIn("\x1b", line)
+        self.assertIn("event_id=77", line)
+
+    def test_log_truncates_event_id_to_64_chars(self):
+        with self.assertLogs("apps.tickets.views", level="INFO") as logs:
+            self._post(self._payload(event_id="9" * 64))
+        line = next(m for m in logs.output if "result=" in m)
+        self.assertIn("event_id=" + "9" * 64 + " ", line)
+
+    def test_zabbix_badge_in_list_and_detail(self):
+        zabbix_id = self._post().json()["ticket_id"]
+        admin = User.objects.create_superuser(email="adm@ark.com", name="Admin", password="admin123")
+        dept = Department.objects.get(name="SUPORTE N1")
+        manual = create_ticket(
+            actor=admin,
+            client_code="CLI-1",
+            designator="DES-1",
+            bdesk_ticket="",
+            contact_email="c@cliente.com",
+            contact_info="Contato",
+            solver_department=dept,
+            classification=get_allowed_opening_classifications(dept)[0],
+            priority=Ticket.Priority.MEDIUM,
+            subject="Sem sinal",
+            description="Cliente sem sinal.",
+        )
+        self.client.force_login(admin)
+        resp = self.client.get(reverse("tickets:ticket_list"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, manual.protocol)
+        self.assertContains(resp, 'data-source-badge="zabbix"', count=1)
+        resp = self.client.get(reverse("tickets:ticket_detail", args=[zabbix_id]))
+        self.assertContains(resp, 'data-source-badge="zabbix"')
+        resp = self.client.get(reverse("tickets:ticket_detail", args=[manual.pk]))
+        self.assertNotContains(resp, 'data-source-badge="zabbix"')
+
     def test_created_ticket_shows_in_queue_for_logged_user(self):
         protocol = self._post().json()["protocol"]
         User.objects.create_user(email="comum@ark.com", name="Usuário Comum", password="user123")

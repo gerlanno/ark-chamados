@@ -9,6 +9,8 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_GET, require_POST
 
+from apps.tickets.zabbix import ZABBIX_USER_EMAIL
+
 from .forms import ChangeOwnPasswordForm, CreateCommonUserForm, EmailLoginForm
 from .importers import (
     UserImportError,
@@ -26,6 +28,11 @@ def _no_store(response):
     return response
 
 
+def _managed_users():
+    """Usuários visíveis na gestão de usuários; o usuário de sistema do Zabbix fica de fora."""
+    return User.objects.exclude(email=ZABBIX_USER_EMAIL)
+
+
 def _require_admin(user: User) -> None:
     if not user.is_authenticated or not user.is_admin:
         raise PermissionDenied("Apenas administradores podem gerenciar usuários.")
@@ -41,7 +48,7 @@ def _users_modal_context(
     reset_password_info: dict | None = None,
 ):
     return {
-        "users_list": User.objects.order_by("-is_active", "role", "name"),
+        "users_list": _managed_users().order_by("-is_active", "role", "name"),
         "roles": User.Role.choices,
         "feedback_message": feedback_message,
         "feedback_type": feedback_type,
@@ -149,7 +156,7 @@ def user_create_view(request):
 def user_change_role_view(request, user_id: int):
     """Permite ao Administrador alterar o perfil (Comum, Gestor, Administrador) de outros usuários."""
     _require_admin(request.user)
-    target = get_object_or_404(User, pk=user_id)
+    target = get_object_or_404(_managed_users(), pk=user_id)
     new_role = (request.POST.get("role") or "").strip()
 
     valid_roles = {choice[0] for choice in User.Role.choices}
@@ -181,7 +188,7 @@ def user_change_role_view(request, user_id: int):
 def user_reset_password_view(request, user_id: int):
     """Permite ao Administrador resetar a senha de outro usuário gerando nova senha aleatória."""
     _require_admin(request.user)
-    target = get_object_or_404(User, pk=user_id)
+    target = get_object_or_404(_managed_users(), pk=user_id)
 
     if target.pk == request.user.pk:
         ctx = _users_modal_context(
@@ -270,7 +277,7 @@ def user_import_download_view(request, token: str):
 def user_toggle_active_view(request, user_id: int):
     """Desativa ou reativa usuário preservando a integridade da auditoria."""
     _require_admin(request.user)
-    target = get_object_or_404(User, pk=user_id)
+    target = get_object_or_404(_managed_users(), pk=user_id)
 
     if target.is_admin or target.pk == request.user.pk:
         ctx = _users_modal_context(
