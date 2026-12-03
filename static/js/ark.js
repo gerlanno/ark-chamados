@@ -192,24 +192,16 @@
   }
 
   function initMultiSelect() {
-    // Fase de captura: roda antes dos handlers de modal (clique no fundo e Esc),
-    // para fechar só o painel sem fechar o modal em que ele está.
+    // Fase de captura: clique fora do componente fecha o painel aberto. (Clicar no fundo
+    // do modal não fecha o modal, então aqui não há mais o que barrar.)
     document.addEventListener(
       'click',
       (e) => {
-        const openPanels = document.querySelectorAll('.ark-multi-panel:not(.hidden)');
-        if (!openPanels.length) return;
-        let swallow = false;
-        openPanels.forEach((panel) => {
+        document.querySelectorAll('.ark-multi-panel:not(.hidden)').forEach((panel) => {
           const root = panel.closest('.ark-multi');
           if (!root || root.contains(e.target)) return;
           closeMultiPanel(root);
-          // Clique no fundo do modal que contém o painel: fecha só o painel.
-          if (e.target.classList && e.target.classList.contains('modal-backdrop') && e.target.contains(root)) {
-            swallow = true;
-          }
         });
-        if (swallow) e.stopPropagation();
       },
       true
     );
@@ -238,8 +230,7 @@
 
     // Painel aberto pausa o auto-refresh da fila; por isso ele fecha quando o foco sai do
     // componente pelo teclado (Tab) ou quando a janela perde o foco. Cliques do mouse ficam
-    // com o handler de clique acima (que distingue o clique no fundo do modal), então o
-    // focusout causado por um clique é ignorado.
+    // com o handler de clique acima, então o focusout causado por um clique é ignorado.
     let multiPointerDown = false;
     document.addEventListener('pointerdown', () => { multiPointerDown = true; }, true);
     document.addEventListener('pointerup', () => { multiPointerDown = false; }, true);
@@ -704,25 +695,8 @@
         return;
       }
 
-      if (e.target.id === 'detailModal') {
-        closeModalContainer('detailModalContainer');
-        return;
-      } else if (e.target.id === 'newTicketModal') {
-        closeModalContainer('newTicketModalContainer');
-        return;
-      } else if (e.target.id === 'usersModal') {
-        closeModalContainer('usersModalContainer');
-        return;
-      } else if (e.target.id === 'exportCsvModal') {
-        closeModalContainer('exportModalContainer');
-        return;
-      } else if (e.target.id === 'overviewModal') {
-        closeModalContainer('overviewModalContainer');
-        return;
-      } else if (e.target.id === 'changePasswordModal') {
-        closeModalContainer('passwordModalContainer');
-        return;
-      }
+      // Clicar no fundo escuro não fecha os modais: quem estava registrando ou editando
+      // um chamado perderia o que digitou. Eles fecham pelo X, pelo Cancelar ou pelo Esc.
 
       const kpiBtn = e.target.closest('.kpi-card[data-filter-status]');
       if (kpiBtn) {
