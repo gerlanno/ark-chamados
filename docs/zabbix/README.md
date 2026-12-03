@@ -30,7 +30,9 @@ O Zabbix envia data e hora do evento (`{EVENT.DATE}`/`{EVENT.TIME}` e `{EVENT.RE
 
 ## 1. Criar a mídia "ARK" (tipo Webhook)
 
-Em **Administration → Media types → Create media type**:
+**Atalho:** importe [`ark_media_type.yaml`](ark_media_type.yaml) em **Administration → Media types → Import** (formato do Zabbix 6.0). Ele cria a mídia com o script, todos os parâmetros e os modelos de mensagem de problema e recuperação. Depois de importar, troque `ark_url` pelo endereço do ARK e `ark_token` pelo valor de `ARK_ZABBIX_TOKEN`. O arquivo não traz o token de propósito.
+
+Para criar à mão, em **Administration → Media types → Create media type**:
 
 - **Name:** `ARK`
 - **Type:** `Webhook`

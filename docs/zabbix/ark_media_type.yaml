@@ -1,0 +1,198 @@
+zabbix_export:
+  version: '6.0'
+  date: '2026-12-03T18:00:00Z'
+  media_types:
+    -
+      name: ARK
+      type: WEBHOOK
+      parameters:
+        -
+          name: alert_message
+          value: '{ALERT.MESSAGE}'
+        -
+          name: alert_subject
+          value: '{ALERT.SUBJECT}'
+        -
+          name: ark_token
+          value: 'COLE_AQUI_O_TOKEN'
+        -
+          name: ark_url
+          value: 'https://ENDERECO-DO-ARK/api/integracoes/zabbix/'
+        -
+          name: event_date
+          value: '{EVENT.DATE}'
+        -
+          name: event_id
+          value: '{EVENT.ID}'
+        -
+          name: event_name
+          value: '{EVENT.NAME}'
+        -
+          name: event_nseverity
+          value: '{EVENT.NSEVERITY}'
+        -
+          name: event_opdata
+          value: '{EVENT.OPDATA}'
+        -
+          name: event_recovery_date
+          value: '{EVENT.RECOVERY.DATE}'
+        -
+          name: event_recovery_time
+          value: '{EVENT.RECOVERY.TIME}'
+        -
+          name: event_severity
+          value: '{EVENT.SEVERITY}'
+        -
+          name: event_source
+          value: '{EVENT.SOURCE}'
+        -
+          name: event_tags
+          value: '{EVENT.TAGS}'
+        -
+          name: event_time
+          value: '{EVENT.TIME}'
+        -
+          name: event_update_action
+          value: '{EVENT.UPDATE.ACTION}'
+        -
+          name: event_update_date
+          value: '{EVENT.UPDATE.DATE}'
+        -
+          name: event_update_message
+          value: '{EVENT.UPDATE.MESSAGE}'
+        -
+          name: event_update_status
+          value: '{EVENT.UPDATE.STATUS}'
+        -
+          name: event_update_time
+          value: '{EVENT.UPDATE.TIME}'
+        -
+          name: event_update_user
+          value: '{USER.FULLNAME}'
+        -
+          name: event_value
+          value: '{EVENT.VALUE}'
+        -
+          name: host_ip
+          value: '{HOST.IP}'
+        -
+          name: host_name
+          value: '{HOST.NAME}'
+        -
+          name: trigger_description
+          value: '{TRIGGER.DESCRIPTION}'
+        -
+          name: trigger_id
+          value: '{TRIGGER.ID}'
+        -
+          name: zabbix_url
+          value: '{$ZABBIX.URL}'
+      script: |
+        // Mídia "ARK" (tipo Webhook) para o Zabbix 6.0 (produção: 6.0.39).
+        // Envia o alerta de problema e o de recuperação para POST /api/integracoes/zabbix/ do ARK Chamados.
+        //
+        // Usa só a API de webhook do Zabbix 6.0 (motor Duktape, ES5): HttpRequest com addHeader,
+        // post e getStatus, e Zabbix.log. Não usar arrow functions, let/const nem template strings.
+
+        var FIELDS = [
+            'alert_message',
+            'alert_subject',
+            'event_date',
+            'event_id',
+            'event_name',
+            'event_nseverity',
+            'event_opdata',
+            'event_recovery_date',
+            'event_recovery_time',
+            'event_severity',
+            'event_source',
+            'event_tags',
+            'event_time',
+            'event_update_action',
+            'event_update_date',
+            'event_update_message',
+            'event_update_status',
+            'event_update_time',
+            'event_update_user',
+            'event_value',
+            'host_ip',
+            'host_name',
+            'trigger_description',
+            'trigger_id',
+            'zabbix_url'
+        ];
+
+        // Macro que o Zabbix não resolveu (ex.: {EVENT.RECOVERY.DATE} num alerta de problema) vai vazia.
+        function cleanValue(v) {
+            if (typeof v !== 'string') {
+                return v === undefined || v === null ? '' : String(v);
+            }
+            if (/^\{[A-Z0-9_.$#]+\}$/.test(v)) {
+                return '';
+            }
+            return v;
+        }
+
+        try {
+            var p = JSON.parse(value);
+
+            if (!p.ark_url) {
+                throw 'Parâmetro ark_url não definido.';
+            }
+            if (!p.ark_token) {
+                throw 'Parâmetro ark_token não definido.';
+            }
+
+            // Corpo com todos os parâmetros da mídia, exceto ark_url e ark_token.
+            var body = {};
+            for (var i = 0; i < FIELDS.length; i++) {
+                body[FIELDS[i]] = cleanValue(p[FIELDS[i]]);
+            }
+
+            var req = new HttpRequest();
+            req.addHeader('Content-Type: application/json');
+            req.addHeader('Authorization: Bearer ' + p.ark_token);
+
+            Zabbix.log(4, '[ARK webhook] Enviando event_id=' + body.event_id + ' event_value=' + body.event_value);
+
+            var resp = req.post(p.ark_url, JSON.stringify(body));
+            var status = req.getStatus();
+
+            if (status !== 200 && status !== 201) {
+                throw 'HTTP ' + status + ': ' + resp;
+            }
+
+            Zabbix.log(4, '[ARK webhook] Resposta ' + status + ': ' + resp);
+            return 'OK';
+        }
+        catch (error) {
+            Zabbix.log(3, '[ARK webhook] Falha no envio: ' + error);
+            throw 'Falha ao enviar para o ARK: ' + error;
+        }
+      timeout: 30s
+      description: |
+        Abre chamado no ARK Chamados (SUPORTE GRC) no alerta de problema e acrescenta nota de resolução na recuperação.
+        Antes de usar: troque ark_url pelo endereço do ARK e ark_token pelo valor de ARK_ZABBIX_TOKEN.
+        Guia: docs/zabbix/README.md no repositório do ARK.
+      message_templates:
+        -
+          event_source: TRIGGERS
+          operation_mode: PROBLEM
+          subject: '{HOST.NAME} - FALHA'
+          message: |
+            HOST: {HOST.NAME} | {HOST.IP}
+            Problema: {EVENT.NAME}
+            Gravidade: {EVENT.SEVERITY}
+            Status: {EVENT.STATUS}
+            Início: {EVENT.DATE} às {EVENT.TIME}
+            Descrição: {TRIGGER.DESCRIPTION}
+        -
+          event_source: TRIGGERS
+          operation_mode: RECOVERY
+          subject: '{HOST.NAME} - RESOLVIDO'
+          message: |
+            HOST: {HOST.NAME} | {HOST.IP}
+            Problema: {EVENT.NAME}
+            Status: RESOLVIDO
+            Início: {EVENT.DATE} às {EVENT.TIME}
+            Resolvido: {EVENT.RECOVERY.DATE} às {EVENT.RECOVERY.TIME}
