@@ -22,3 +22,6 @@ VEREDITO_ARK_CHAMADOS.md
 conversas/
 Conversas/
 resources/
+
+# Backups e relatórios do script de ações do Zabbix (têm e-mails de clientes)
+zabbix_actions_backup/
