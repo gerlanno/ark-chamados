@@ -95,7 +95,10 @@ def _find_event_ticket(event_id: str) -> Ticket | None:
 def _build_subject(data: dict) -> str:
     subject = data.get("alert_subject", "")
     if not subject:
-        subject = f"CLI | {data.get('host_name', '')} | {data.get('host_ip', '')} - {data.get('event_name', '')}"
+        host_name = data.get("host_name", "")
+        # O nome do host no Zabbix normalmente já começa com "CLI | "; não duplica o prefixo.
+        host_part = host_name if host_name.upper().startswith("CLI |") else f"CLI | {host_name}"
+        subject = f"{host_part} | {data.get('host_ip', '')} - {data.get('event_name', '')}"
     return subject.strip()[:SUBJECT_MAX_LENGTH]
 
 
@@ -181,24 +184,28 @@ def _handle_recovery(data: dict) -> ZabbixResult:
     if ticket is None:
         return ZabbixResult(RESULT_IGNORED, reason="evento sem chamado no ARK")
 
-    already_noted = TicketEvent.objects.filter(
-        ticket=ticket,
-        event_type=TicketEvent.EventType.NOTE,
-        metadata__zabbix_recovery=True,
-    ).exists()
-    if already_noted:
-        return ZabbixResult(RESULT_DUPLICATE, ticket)
+    with transaction.atomic():
+        # Trava a linha do chamado antes da verificação: duas recuperações simultâneas do
+        # mesmo evento ficam serializadas e só a primeira grava a nota (SQLite ignora o lock).
+        ticket = Ticket.objects.select_for_update().get(pk=ticket.pk)
+        already_noted = TicketEvent.objects.filter(
+            ticket=ticket,
+            event_type=TicketEvent.EventType.NOTE,
+            metadata__zabbix_recovery=True,
+        ).exists()
+        if already_noted:
+            return ZabbixResult(RESULT_DUPLICATE, ticket)
 
-    resolved_at = (
-        parse_zabbix_datetime(data.get("event_recovery_date", ""), data.get("event_recovery_time", ""))
-        or timezone.now()
-    )
-    add_system_note(
-        ticket=ticket,
-        actor=get_zabbix_user(),
-        text=f"Problema resolvido pelo monitoramento em {_format_dt(resolved_at)}.",
-        metadata={"zabbix_recovery": True, "event_id": event_id},
-    )
+        resolved_at = (
+            parse_zabbix_datetime(data.get("event_recovery_date", ""), data.get("event_recovery_time", ""))
+            or timezone.now()
+        )
+        add_system_note(
+            ticket=ticket,
+            actor=get_zabbix_user(),
+            text=f"Problema resolvido pelo monitoramento em {_format_dt(resolved_at)}.",
+            metadata={"zabbix_recovery": True, "event_id": event_id},
+        )
     return ZabbixResult(RESULT_NOTE_ADDED, ticket)
 
 

@@ -1158,7 +1158,14 @@ class ZabbixIntegrationTests(TestCase):
 
     def test_subject_falls_back_and_is_truncated(self):
         r = handle_zabbix_event(self._payload(alert_subject=""))
-        self.assertEqual(r.ticket.subject, "CLI | CLI | TELEBRAS.PGU.IPD.61979.693 | 10.168.228.198 - FALHA")
+        # host_name real já traz o prefixo "CLI | ": não duplica.
+        self.assertEqual(r.ticket.subject, "CLI | TELEBRAS.PGU.IPD.61979.693 | 10.168.228.198 - FALHA")
+        r_lower = handle_zabbix_event(
+            self._payload(event_id="9003", alert_subject="", host_name="  cli | HOST.MINUSCULO")
+        )
+        self.assertEqual(r_lower.ticket.subject, "cli | HOST.MINUSCULO | 10.168.228.198 - FALHA")
+        r_plain = handle_zabbix_event(self._payload(event_id="9004", alert_subject="", host_name="HOST.SEM.PREFIXO"))
+        self.assertEqual(r_plain.ticket.subject, "CLI | HOST.SEM.PREFIXO | 10.168.228.198 - FALHA")
         r2 = handle_zabbix_event(self._payload(event_id="9002", alert_subject="A" * 300))
         r2.ticket.refresh_from_db()
         self.assertEqual(len(r2.ticket.subject), 200)
@@ -1262,6 +1269,16 @@ class ZabbixIntegrationTests(TestCase):
             TicketEvent.objects.filter(ticket=created.ticket, event_type=TicketEvent.EventType.NOTE).count(), 1
         )
 
+    def test_recovery_locks_ticket_row_before_checking_note(self):
+        created = handle_zabbix_event(self._payload())
+        with mock.patch.object(
+            zabbix.Ticket.objects, "select_for_update", wraps=zabbix.Ticket.objects.select_for_update
+        ) as sfu:
+            r = handle_zabbix_event(self._recovery_payload())
+        self.assertEqual(r.result, "note_added")
+        self.assertEqual(r.ticket.pk, created.ticket.pk)
+        sfu.assert_called()
+
     def test_recovery_without_ticket_is_ignored(self):
         r = handle_zabbix_event(self._recovery_payload(event_id="404"))
         self.assertEqual(r.result, "ignored")
@@ -1290,3 +1307,136 @@ class ZabbixIntegrationTests(TestCase):
         self.assertEqual(event.actor_name, "Zabbix (monitoramento)")
         self.assertEqual(event.message, "Nota de sistema.")
         self.assertEqual(event.metadata, {"x": 1, "system": True})
+
+
+@override_settings(ARK_ZABBIX_TOKEN="tok")
+class ZabbixWebhookViewTests(TestCase):
+    """Rota HTTP POST /api/integracoes/zabbix/."""
+
+    def setUp(self):
+        self.url = reverse("tickets:zabbix_webhook")
+
+    def _payload(self, **overrides):
+        payload = {
+            "event_id": "7001",
+            "event_value": "1",
+            "alert_subject": "CLI | TELEBRAS.PGU.IPD.61979.693 | 10.168.228.198 - FALHA",
+            "alert_message": "Problema iniciado",
+            "host_name": "CLI | TELEBRAS.PGU.IPD.61979.693",
+            "host_ip": "10.168.228.198",
+            "event_name": "FALHA",
+            "event_nseverity": "4",
+            "event_date": "2026.12.03",
+            "event_time": "07:16:31",
+        }
+        payload.update(overrides)
+        return payload
+
+    def _post(self, payload=None, token="tok", raw=None):
+        extra = {"HTTP_AUTHORIZATION": f"Bearer {token}"} if token is not None else {}
+        data = raw if raw is not None else json.dumps(payload if payload is not None else self._payload())
+        return self.client.post(self.url, data=data, content_type="application/json", **extra)
+
+    def test_url(self):
+        self.assertEqual(self.url, "/api/integracoes/zabbix/")
+
+    @override_settings(ARK_ZABBIX_TOKEN="")
+    def test_disabled_when_token_not_configured(self):
+        resp = self._post(token="")
+        self.assertEqual(resp.status_code, 503)
+        self.assertEqual(resp.json(), {"error": "integração Zabbix desativada"})
+        self.assertEqual(Ticket.objects.count(), 0)
+
+    def test_rejects_missing_or_wrong_token(self):
+        for token in (None, "x", ""):
+            with self.subTest(token=token):
+                resp = self._post(token=token)
+                self.assertEqual(resp.status_code, 401)
+                self.assertIn("error", resp.json())
+        resp = self.client.post(
+            self.url, data=json.dumps(self._payload()), content_type="application/json", HTTP_AUTHORIZATION="tok"
+        )
+        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(Ticket.objects.count(), 0)
+
+    def test_rejects_get(self):
+        resp = self.client.get(self.url, HTTP_AUTHORIZATION="Bearer tok")
+        self.assertEqual(resp.status_code, 405)
+
+    def test_bad_json_returns_400(self):
+        for raw in ("não é json", "[1, 2]", '"texto"'):
+            with self.subTest(raw=raw):
+                resp = self._post(raw=raw)
+                self.assertEqual(resp.status_code, 400)
+                self.assertIn("error", resp.json())
+        self.assertEqual(Ticket.objects.count(), 0)
+
+    def test_invalid_payload_returns_400_with_message(self):
+        resp = self._post(self._payload(event_value="7"))
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.json()["error"], "event_value deve ser 1 (problema) ou 0 (recuperação).")
+
+    def test_problem_returns_201_with_protocol(self):
+        resp = self._post()
+        self.assertEqual(resp.status_code, 201)
+        body = resp.json()
+        self.assertEqual(body["result"], "created")
+        self.assertTrue(body["protocol"].startswith("ARK-"))
+        ticket = Ticket.objects.get()
+        self.assertEqual(body["protocol"], ticket.protocol)
+        self.assertEqual(body["ticket_id"], ticket.pk)
+
+    def test_duplicate_and_recovery_return_200(self):
+        first = self._post().json()
+        resp = self._post()
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["result"], "duplicate")
+        self.assertEqual(resp.json()["protocol"], first["protocol"])
+        resp = self._post(self._payload(event_value="0"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["result"], "note_added")
+        resp = self._post(self._payload(event_value="0"))
+        self.assertEqual(resp.json()["result"], "duplicate")
+        self.assertEqual(Ticket.objects.count(), 1)
+
+    def test_recovery_without_ticket_returns_200_ignored(self):
+        resp = self._post(self._payload(event_id="404", event_value="0"))
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["result"], "ignored")
+        self.assertIsNone(body["protocol"])
+        self.assertEqual(body["reason"], "evento sem chamado no ARK")
+
+    def test_missing_integration_config_returns_500_json(self):
+        Department.objects.filter(name="SUPORTE GRC").update(name="SUPORTE GRC (renomeado)")
+        with self.assertLogs("apps.tickets.views", level="ERROR"):
+            resp = self._post()
+        self.assertEqual(resp.status_code, 500)
+        self.assertEqual(resp.json(), {"error": "configuração da integração ausente"})
+        self.assertEqual(Ticket.objects.count(), 0)
+
+    def test_missing_zabbix_user_returns_500_json(self):
+        User.objects.filter(email="zabbix@ark.local").delete()
+        with self.assertLogs("apps.tickets.views", level="ERROR"):
+            resp = self._post()
+        self.assertEqual(resp.status_code, 500)
+        self.assertEqual(resp.json(), {"error": "configuração da integração ausente"})
+
+    @override_settings(ARK_ZABBIX_TOKEN="segredo-zbx-123")
+    def test_logs_result_without_token(self):
+        with self.assertLogs("apps.tickets.views", level="INFO") as logs:
+            self._post(self._payload(token="segredo-zbx-123"), token="segredo-zbx-123")
+            self._post(token="errado")
+        joined = "\n".join(logs.output)
+        self.assertIn("7001", joined)
+        self.assertIn("created", joined)
+        self.assertNotIn("segredo-zbx-123", joined)
+        self.assertNotIn("errado", joined)
+
+    def test_created_ticket_shows_in_queue_for_logged_user(self):
+        protocol = self._post().json()["protocol"]
+        User.objects.create_user(email="comum@ark.com", name="Usuário Comum", password="user123")
+        self.client.login(email="comum@ark.com", password="user123")
+        resp = self.client.get(reverse("tickets:ticket_list"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, protocol)

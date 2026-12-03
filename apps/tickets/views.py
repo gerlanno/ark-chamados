@@ -1,14 +1,18 @@
+import hmac
 import json
+import logging
 from pathlib import Path
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.template.loader import render_to_string
 from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import User
@@ -41,6 +45,9 @@ from .services import (
     update_bdesk_ticket,
     update_ticket_details,
 )
+from .zabbix import RESULT_CREATED, ZabbixPayloadError, handle_zabbix_event
+
+logger = logging.getLogger(__name__)
 
 PAGE_SIZE = 25
 
@@ -739,3 +746,49 @@ def export_csv_view(request):
     selected_keys = request.GET.getlist("columns")
     delimiter = request.GET.get("delimiter", ";")
     return build_tickets_csv_response(qs, selected_keys=selected_keys, delimiter=delimiter)
+
+
+@csrf_exempt
+@require_POST
+def zabbix_webhook_view(request):
+    """Recebe eventos da mídia webhook do Zabbix (autenticação por token Bearer)."""
+    token = settings.ARK_ZABBIX_TOKEN
+    if not token:
+        return JsonResponse({"error": "integração Zabbix desativada"}, status=503)
+
+    provided = request.headers.get("Authorization", "")
+    if not hmac.compare_digest(provided.encode(), f"Bearer {token}".encode()):
+        logger.warning("Webhook Zabbix: token ausente ou inválido.")
+        return JsonResponse({"error": "não autorizado"}, status=401)
+
+    try:
+        payload = json.loads(request.body)
+    except ValueError:
+        return JsonResponse({"error": "JSON inválido."}, status=400)
+    if not isinstance(payload, dict):
+        return JsonResponse({"error": "O corpo deve ser um objeto JSON."}, status=400)
+
+    try:
+        outcome = handle_zabbix_event(payload)
+    except ZabbixPayloadError as exc:
+        logger.info("Webhook Zabbix: payload inválido (%s).", exc)
+        return JsonResponse({"error": str(exc)}, status=400)
+    except (Department.DoesNotExist, User.DoesNotExist):
+        logger.exception("Webhook Zabbix: departamento SUPORTE GRC ou usuário Zabbix ausente.")
+        return JsonResponse({"error": "configuração da integração ausente"}, status=500)
+
+    ticket = outcome.ticket
+    logger.info(
+        "Webhook Zabbix: event_id=%s result=%s protocol=%s",
+        str(payload.get("event_id", ""))[:64],
+        outcome.result,
+        ticket.protocol if ticket else "-",
+    )
+    body = {
+        "result": outcome.result,
+        "protocol": ticket.protocol if ticket else None,
+        "ticket_id": ticket.pk if ticket else None,
+    }
+    if outcome.reason:
+        body["reason"] = outcome.reason
+    return JsonResponse(body, status=201 if outcome.result == RESULT_CREATED else 200)

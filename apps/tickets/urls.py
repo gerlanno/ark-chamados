@@ -23,4 +23,5 @@ urlpatterns = [
     path("tickets/<int:ticket_id>/close/", views.ticket_close_view, name="ticket_close"),
     path("tickets/<int:ticket_id>/delete/", views.ticket_delete_view, name="ticket_delete"),
     path("attachments/<int:attachment_id>/", views.attachment_serve_view, name="attachment_serve"),
+    path("api/integracoes/zabbix/", views.zabbix_webhook_view, name="zabbix_webhook"),
 ]

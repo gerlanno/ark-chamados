@@ -35,6 +35,9 @@ if not DEBUG and not TESTING and (SECRET_KEY == _DEV_SECRET_KEY or len(SECRET_KE
 ALLOWED_HOSTS = _env_list("DJANGO_ALLOWED_HOSTS", ["*"] if DEBUG else ["localhost", "127.0.0.1"])
 CSRF_TRUSTED_ORIGINS = _env_list("DJANGO_CSRF_TRUSTED_ORIGINS", [])
 
+# Token Bearer exigido pelo webhook do Zabbix; vazio desativa a integração (503).
+ARK_ZABBIX_TOKEN = os.environ.get("ARK_ZABBIX_TOKEN", "").strip()
+
 DATA_DIR = Path(os.environ.get("ARK_DATA_DIR", str(BASE_DIR / "data"))).resolve()
 MEDIA_ROOT = DATA_DIR / "media"
 BACKUPS_DIR = DATA_DIR / "backups"
