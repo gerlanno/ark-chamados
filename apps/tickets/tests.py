@@ -11,7 +11,7 @@ from datetime import timedelta
 from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
-from django.db import connections
+from django.db import IntegrityError, connections, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -996,3 +996,60 @@ class ContingencyProtocolAndContactAtTests(TestCase):
         self.assertContains(resp, ticket.protocol)
         self.assertContains(resp, 'id="kpisContainer"')
         self.assertContains(resp, 'data-page="1"')
+
+
+class ZabbixIntegrationTests(TestCase):
+    """Integração Zabbix: origem do chamado, ID do evento externo e usuário de sistema."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(email="atendente@ark.com", name="Atendente A", password="user123")
+        self.dept = Department.objects.get(name="SUPORTE N1")
+        self.classification = get_allowed_opening_classifications(self.dept)[0]
+
+    def _create(self, **kwargs):
+        params = dict(
+            actor=self.user,
+            client_code="CLI-1",
+            designator="DES-1",
+            bdesk_ticket="",
+            contact_email="c@cliente.com",
+            contact_info="Contato",
+            solver_department=self.dept,
+            classification=self.classification,
+            priority=Ticket.Priority.MEDIUM,
+            subject="Sem sinal",
+            description="Cliente sem sinal.",
+        )
+        params.update(kwargs)
+        return create_ticket(**params)
+
+    def test_zabbix_system_user_exists_and_cannot_login(self):
+        u = User.objects.get(email="zabbix@ark.local")
+        self.assertEqual(u.name, "Zabbix (monitoramento)")
+        self.assertFalse(u.is_active)
+        self.assertFalse(u.has_usable_password())
+
+    def test_existing_tickets_default_to_manual_source(self):
+        t = self._create()
+        t.refresh_from_db()
+        self.assertEqual(t.source, Ticket.Source.MANUAL)
+        self.assertEqual(t.external_event_id, "")
+
+    def test_same_zabbix_event_cannot_have_two_tickets(self):
+        t1 = self._create()
+        t1.source = Ticket.Source.ZABBIX
+        t1.external_event_id = "123"
+        t1.save()
+        t2 = self._create()
+        t2.source = Ticket.Source.ZABBIX
+        t2.external_event_id = "123"
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                t2.save()
+
+    def test_manual_tickets_without_event_id_do_not_conflict(self):
+        # A constraint só vale quando há ID de evento externo.
+        t1 = self._create()
+        t2 = self._create()
+        self.assertEqual(t1.external_event_id, t2.external_event_id)
+        self.assertEqual(t1.source, t2.source)
