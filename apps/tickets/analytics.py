@@ -2,24 +2,50 @@ from statistics import median
 
 from django.utils import timezone
 
-from .filters import _parse_iso_date
+from .filters import _parse_iso_date, status_q
 from .models import Department, Ticket, format_duration_seconds
+
+# Faixas de tempo em aberto (chave, rótulo, segundos). Comparação estrita (>).
+# O tempo é o mesmo da coluna "Tempo Aberto" da fila (Ticket.open_duration_seconds).
+OPEN_AGE_OPTIONS: list[tuple[str, str, int | None]] = [
+    ("", "Qualquer", None),
+    ("45m", "> 45 min", 45 * 60),
+    ("2h", "> 2 h", 2 * 3600),
+    ("4h", "> 4 h", 4 * 3600),
+    ("8h", "> 8 h", 8 * 3600),
+    ("24h", "> 24 h", 24 * 3600),
+    ("72h", "> 72 h", 72 * 3600),
+]
+_OPEN_AGE_SECONDS = {key: secs for key, _label, secs in OPEN_AGE_OPTIONS}
 
 
 def build_overview_analytics(
     *,
-    department_id: int | None = None,
+    department_ids: list[int] | None = None,
+    statuses: list[str] | None = None,
+    open_age: str = "",
     date_from: str = "",
     date_to: str = "",
 ) -> dict:
     """Calcula métricas analíticas de volume e SLA (abertura -> encerramento) por departamento."""
     qs = Ticket.objects.filter(is_deleted=False).select_related("solver_department", "assignee")
 
-    selected_department = None
-    if department_id:
-        selected_department = Department.objects.filter(pk=department_id).first()
-        if selected_department:
-            qs = qs.filter(solver_department=selected_department)
+    selected_departments: list[Department] = []
+    if department_ids:
+        selected_departments = list(Department.objects.filter(pk__in=department_ids).order_by("name"))
+        # Ids inexistentes não viram "sem filtro": o recorte fica vazio se nenhum existir.
+        qs = qs.filter(solver_department_id__in=[d.id for d in selected_departments])
+    single_department = selected_departments[0] if len(selected_departments) == 1 else None
+
+    statuses = list(statuses or [])
+    status_filter = status_q(statuses)
+    if status_filter is not None:
+        qs = qs.filter(status_filter)
+
+    open_age = (open_age or "").strip()
+    if open_age not in _OPEN_AGE_SECONDS:
+        open_age = ""
+    open_age_secs = _OPEN_AGE_SECONDS[open_age]
 
     parsed_from = _parse_iso_date(date_from)
     if parsed_from:
@@ -30,6 +56,8 @@ def build_overview_analytics(
         qs = qs.filter(contact_at__date__lte=parsed_to)
 
     tickets = list(qs)
+    if open_age_secs is not None:
+        tickets = [t for t in tickets if t.open_duration_seconds > open_age_secs]
     now = timezone.now()
 
     total = len(tickets)
@@ -156,7 +184,10 @@ def build_overview_analytics(
         )
 
     return {
-        "selected_department": selected_department,
+        "selected_departments": selected_departments,
+        "single_department": single_department,
+        "statuses": statuses,
+        "open_age": open_age,
         "date_from": date_from,
         "date_to": date_to,
         "total": total,

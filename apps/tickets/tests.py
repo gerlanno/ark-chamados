@@ -20,6 +20,7 @@ from PIL import Image
 
 from apps.accounts.models import User
 
+from .analytics import build_overview_analytics
 from .models import (
     ClosureClassification,
     Department,
@@ -1721,3 +1722,141 @@ class MultiValueFilterTests(TestCase):
         kpis = kpis[: kpis.index("</section>")]
         self.assertIn('data-filter-status="__GROUP_OPEN__"', kpis)
         self.assertNotIn("hx-get=", kpis)
+
+
+class OverviewFilterTests(TestCase):
+    """Visão Geral: vários departamentos, status e tempo em aberto."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(
+            email="admin.overview@ark.com", name="Admin Overview", password="admin123"
+        )
+        self.manager = User.objects.create_user(
+            email="gestor.overview@ark.com",
+            name="Gestor Overview",
+            password="user123",
+            role=User.Role.MANAGER,
+        )
+        self.dept_a = Department.objects.get(name="SUPORTE N1")
+        self.dept_b = Department.objects.get(name="SUPORTE GRC")
+        self.dept_c = Department.objects.get(name="SUPORTE GRC ISP")
+
+    def _create(self, dept, *, contact_ago=None, closed_after=None):
+        """Cria um chamado; contact_ago ajusta o contato; closed_after encerra após esse intervalo."""
+        ticket = create_ticket(
+            actor=self.admin,
+            client_code="CLI-1",
+            designator="DES-1",
+            bdesk_ticket="",
+            contact_email="c@cliente.com",
+            contact_info="Contato",
+            solver_department=dept,
+            classification=Ticket.Classification.INCIDENT,
+            priority=Ticket.Priority.MEDIUM,
+            subject="Chamado",
+            description="Descrição.",
+        )
+        updates = {}
+        now = timezone.now()
+        if contact_ago is not None:
+            updates["contact_at"] = now - contact_ago
+            updates["created_at"] = now - contact_ago
+        if closed_after is not None:
+            updates["is_closed"] = True
+            updates["status"] = Ticket.Status.DONE
+            updates["closed_at"] = updates.get("contact_at", ticket.contact_at) + closed_after
+        if updates:
+            Ticket.objects.filter(pk=ticket.pk).update(**updates)
+            ticket.refresh_from_db()
+        return ticket
+
+    def test_two_departments_breakdown_by_department(self):
+        self._create(self.dept_a)
+        self._create(self.dept_b)
+        self._create(self.dept_c)
+        data = build_overview_analytics(department_ids=[self.dept_a.id, self.dept_b.id])
+        names = {row["name"] for row in data["department_rows"]}
+        self.assertEqual(names, {self.dept_a.name, self.dept_b.name})
+        self.assertIsNone(data["single_department"])
+        self.assertEqual(
+            {d.id for d in data["selected_departments"]}, {self.dept_a.id, self.dept_b.id}
+        )
+        self.assertEqual(data["total"], 2)
+
+    def test_one_department_breakdown_by_classification(self):
+        self._create(self.dept_a)
+        self._create(self.dept_b)
+        data = build_overview_analytics(department_ids=[self.dept_a.id])
+        self.assertEqual(data["single_department"], self.dept_a)
+        self.assertEqual(data["total"], 1)
+        self.assertEqual(len(data["classification_rows"]), 1)
+
+    def test_status_filter(self):
+        self._create(self.dept_a)
+        self._create(self.dept_a, contact_ago=timedelta(hours=2), closed_after=timedelta(hours=1))
+        self._create(self.dept_b, contact_ago=timedelta(hours=3), closed_after=timedelta(hours=1))
+        data = build_overview_analytics(statuses=["__GROUP_DONE__"])
+        self.assertEqual(data["total"], 2)
+        self.assertEqual(data["total"], data["closed_total"])
+        self.assertEqual(data["statuses"], ["__GROUP_DONE__"])
+
+    def test_open_age_over_2h(self):
+        old_open = self._create(self.dept_a, contact_ago=timedelta(hours=3))
+        self._create(self.dept_a, contact_ago=timedelta(hours=1))
+        long_closed = self._create(
+            self.dept_a, contact_ago=timedelta(hours=10), closed_after=timedelta(hours=5)
+        )
+        self._create(self.dept_a, contact_ago=timedelta(hours=10), closed_after=timedelta(minutes=30))
+        data = build_overview_analytics(open_age="2h")
+        self.assertEqual(data["total"], 2)
+        self.assertEqual(data["open_count"], 1)
+        self.assertEqual(data["closed_total"], 1)
+        self.assertEqual(data["open_age"], "2h")
+        self.assertTrue(old_open.open_duration_seconds > 7200)
+        self.assertTrue(long_closed.open_duration_seconds > 7200)
+
+    def test_open_age_45m_boundary(self):
+        # Contato→encerramento de exatamente 45 min não entra (comparação estrita).
+        self._create(self.dept_a, contact_ago=timedelta(hours=2), closed_after=timedelta(minutes=45))
+        self._create(
+            self.dept_a, contact_ago=timedelta(hours=2), closed_after=timedelta(minutes=45, seconds=1)
+        )
+        data = build_overview_analytics(open_age="45m")
+        self.assertEqual(data["total"], 1)
+
+    def test_unknown_open_age_is_ignored(self):
+        self._create(self.dept_a, contact_ago=timedelta(minutes=5))
+        self._create(self.dept_a, contact_ago=timedelta(hours=5))
+        data = build_overview_analytics(open_age="xyz")
+        self.assertEqual(data["total"], 2)
+
+    def test_overview_modal_renders_filters(self):
+        self._create(self.dept_a)
+        self._create(self.dept_b)
+        self._create(self.dept_c)
+        self.client.force_login(self.manager)
+        resp = self.client.get(
+            reverse("tickets:overview_modal"),
+            {
+                "department": [str(self.dept_a.id), str(self.dept_b.id), "abc"],
+                "status": ["__GROUP_OPEN__"],
+                "open_age": "2h",
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode()
+        self.assertIn("2 departamentos", html)
+        self.assertIn('class="ark-multi', html)
+        self.assertRegex(html, r'name="department"\s+value="%d"\s+class="[^"]*"\s+checked' % self.dept_a.id)
+        self.assertIn('name="open_age"', html)
+        self.assertRegex(html, r'<option value="2h"\s+selected')
+        self.assertRegex(html, r'name="status"\s+value="__GROUP_OPEN__"\s+class="[^"]*"\s+checked')
+
+    def test_overview_modal_single_department_header(self):
+        self._create(self.dept_a)
+        self.client.force_login(self.manager)
+        resp = self.client.get(reverse("tickets:overview_modal"), {"department": str(self.dept_a.id)})
+        self.assertContains(resp, "Detalhamento por Classificação")
+        resp = self.client.get(reverse("tickets:overview_modal"))
+        self.assertContains(resp, "Todos os departamentos")
+        self.assertContains(resp, "Detalhamento por Departamento Solucionador")

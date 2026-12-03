@@ -295,7 +295,42 @@
       if (panel && !panel.classList.contains('hidden')) e.detail.shouldSwap = false;
     });
 
-    document.body.addEventListener('htmx:afterSwap', () => updateAllMultiLabels());
+    // Quando a troca substitui o próprio componente (ex.: form da Visão Geral, que é
+    // re-renderizado a cada marcação), reabre o painel que estava aberto, com a mesma busca
+    // e a mesma rolagem, para o usuário continuar marcando opções.
+    let reopenMulti = null;
+    document.body.addEventListener('htmx:beforeSwap', (e) => {
+      reopenMulti = null;
+      const target = e.detail && e.detail.target;
+      const panel = document.querySelector('.ark-multi-panel:not(.hidden)');
+      if (!target || !panel || !target.contains(panel)) return;
+      const root = panel.closest('.ark-multi');
+      if (!root || !root.id) return;
+      const search = root.querySelector('.ark-multi-search');
+      const list = root.querySelector('.ark-multi-options');
+      reopenMulti = {
+        id: root.id,
+        term: search ? search.value : '',
+        scrollTop: list ? list.scrollTop : 0,
+      };
+    });
+
+    document.body.addEventListener('htmx:afterSwap', () => {
+      updateAllMultiLabels();
+      if (!reopenMulti) return;
+      const state = reopenMulti;
+      reopenMulti = null;
+      const root = document.getElementById(state.id);
+      if (!root || !root.classList.contains('ark-multi')) return;
+      openMultiPanel(root);
+      const search = root.querySelector('.ark-multi-search');
+      if (search && state.term) {
+        search.value = state.term;
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const list = root.querySelector('.ark-multi-options');
+      if (list) list.scrollTop = state.scrollTop;
+    });
     document.body.addEventListener('htmx:oobAfterSwap', () => updateAllMultiLabels());
 
     updateAllMultiLabels();

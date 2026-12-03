@@ -17,7 +17,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import User
 
-from .analytics import build_overview_analytics
+from .analytics import OPEN_AGE_OPTIONS, build_overview_analytics
 from .export import EXPORT_COLUMNS, build_tickets_csv_response
 from .filters import MULTI_VALUE_FILTER_KEYS, filter_tickets_queryset, get_kpi_counts, get_multi
 from .forms import CloseTicketForm, EditTicketDetailsForm, NewTicketForm
@@ -713,24 +713,31 @@ def overview_modal_view(request):
     if not request.user.can_view_overview:
         raise PermissionDenied("Apenas gestores e administradores podem acessar a Visão Geral.")
 
-    dept_raw = (request.GET.get("department") or "").strip()
-    dept_id = int(dept_raw) if dept_raw.isdigit() else None
+    # Departamento e status aceitam vários valores; ids não numéricos são ignorados.
+    dept_values = [v for v in get_multi(request.GET, "department") if v.isdigit()]
+    statuses = get_multi(request.GET, "status")
+    open_age = (request.GET.get("open_age") or "").strip()
     date_from = (request.GET.get("date_from") or "").strip()
     date_to = (request.GET.get("date_to") or "").strip()
 
     analytics = build_overview_analytics(
-        department_id=dept_id,
+        department_ids=[int(v) for v in dept_values],
+        statuses=statuses,
+        open_age=open_age,
         date_from=date_from,
         date_to=date_to,
     )
+    options = _build_filter_options()
     return _no_store(
         render(
             request,
             "tickets/partials/overview_modal.html",
             {
                 "analytics": analytics,
-                "departments": Department.objects.filter(is_active=True),
-                "selected_dept_id": dept_raw,
+                "department_choices": options["department_choices"],
+                "status_choices": options["status_choices"],
+                "selected_dept_ids": dept_values,
+                "open_age_options": OPEN_AGE_OPTIONS,
             },
         )
     )

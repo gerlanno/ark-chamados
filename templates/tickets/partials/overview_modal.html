@@ -5,7 +5,7 @@
         <h3 class="text-base font-bold text-slate-900">Visão Geral &amp; SLA de Atendimento</h3>
         <p class="text-xs text-slate-500">
           Análise de volume e tempo entre o contato do cliente e o encerramento
-          {% if analytics.selected_department %} — <strong>{{ analytics.selected_department.name }}</strong>{% else %} — <strong>Todos os departamentos</strong>{% endif %}
+          — <strong>{% if analytics.single_department %}{{ analytics.single_department.name }}{% elif analytics.selected_departments %}{{ analytics.selected_departments|length }} departamentos{% else %}Todos os departamentos{% endif %}</strong>
         </p>
       </div>
       <button
@@ -20,33 +20,46 @@
     </div>
 
     <div class="p-6 space-y-6 overflow-y-auto custom-scroll">
-      <!-- Filtro analítico por departamento e período -->
+      <!-- Filtro analítico: departamentos, status, tempo em aberto e período -->
+      <!-- relative z-20: o painel suspenso dos filtros múltiplos fica por cima dos cartões abaixo. -->
       <form
         hx-get="{% url 'tickets:overview_modal' %}"
         hx-target="#overviewModalContainer"
         hx-swap="innerHTML"
         hx-trigger="change"
-        class="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-12"
+        hx-sync="this:replace"
+        class="relative z-20 grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-12"
       >
         <div class="sm:col-span-6">
-          <label for="overviewDeptSelect" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
             Departamento Solucionador
+          </span>
+          {% include "tickets/partials/multi_select_filter.html" with field_id="overviewDeptFilter" name="department" label_all="Todos os departamentos" options=department_choices selected=selected_dept_ids %}
+        </div>
+
+        <div class="sm:col-span-6">
+          <span class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+            Status
+          </span>
+          {% include "tickets/partials/multi_select_filter.html" with field_id="overviewStatusFilter" name="status" label_all="Todos os status" options=status_choices selected=analytics.statuses %}
+        </div>
+
+        <div class="sm:col-span-4">
+          <label for="overviewOpenAge" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+            Tempo em Aberto
           </label>
           <select
-            id="overviewDeptSelect"
-            name="department"
+            id="overviewOpenAge"
+            name="open_age"
             class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-700 focus:border-brand-600 focus:outline-none"
           >
-            <option value="">Todos os departamentos</option>
-            {% for dept in departments %}
-            <option value="{{ dept.id }}" {% if selected_dept_id == dept.id|stringformat:'s' %}selected{% endif %}>
-              {{ dept.name }}
-            </option>
+            {% for key, label, secs in open_age_options %}
+            <option value="{{ key }}" {% if analytics.open_age == key %}selected{% endif %}>{{ label }}</option>
             {% endfor %}
           </select>
         </div>
 
-        <div class="sm:col-span-3">
+        <div class="sm:col-span-4">
           <label for="overviewDateFrom" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
             Contato (De)
           </label>
@@ -59,7 +72,7 @@
           />
         </div>
 
-        <div class="sm:col-span-3">
+        <div class="sm:col-span-4">
           <label for="overviewDateTo" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
             Contato (Até)
           </label>
@@ -137,8 +150,8 @@
       <!-- Tabela Analítica -->
       <div class="rounded-xl border border-slate-200 bg-white overflow-hidden">
         <div class="border-b border-slate-200 bg-slate-50/70 px-4 py-3 text-xs font-bold uppercase tracking-wider text-slate-600">
-          {% if analytics.selected_department %}
-            Detalhamento por Classificação ({{ analytics.selected_department.name }})
+          {% if analytics.single_department %}
+            Detalhamento por Classificação ({{ analytics.single_department.name }})
           {% else %}
             Detalhamento por Departamento Solucionador
           {% endif %}
@@ -147,7 +160,7 @@
           <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
             <thead class="bg-slate-50/50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               <tr>
-                {% if analytics.selected_department %}
+                {% if analytics.single_department %}
                 <th class="px-4 py-2.5">Classificação</th>
                 <th class="px-4 py-2.5 text-right">Total</th>
                 <th class="px-4 py-2.5 text-right">Concluídos</th>
@@ -163,7 +176,7 @@
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-              {% if analytics.selected_department %}
+              {% if analytics.single_department %}
                 {% for row in analytics.classification_rows %}
                 <tr>
                   <td class="px-4 py-2.5 font-medium text-slate-800">{{ row.name }}</td>
