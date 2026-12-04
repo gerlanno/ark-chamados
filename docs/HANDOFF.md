@@ -1,6 +1,6 @@
 # Handoff — ARK Chamados (atualizado em 04/12/2026)
 
-Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy: commit `2ec7fa6` (04/12/2026). Suíte: 115 testes.
+Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy: commit `2ec7fa6` (04/12/2026). Suíte: 122 testes.
 
 ## O que foi entregue
 
@@ -54,7 +54,16 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 - **Dados do chamado e Ticket Bdesk** só são alterados pelo responsável atribuído ou por um Admin (antes qualquer usuário alterava). Quem não é responsável vê o aviso "Atribua o chamado a você para editar os dados e o Bdesk."
 - **Estáticos com hash no nome** em produção (`CompressedManifestStaticFilesStorage`): depois de cada deploy o navegador busca o CSS/JS novo, sem Ctrl+F5. Referencie sempre com `{% static %}`.
 
+### 7. Catálogo: 11 departamentos que faltavam
+
+- Conferência da planilha "Ajustes ARK Chamados" (04/12/2026): os 58 departamentos da aba Departamentos estão cadastrados; 11 só apareciam na aba de status (COMPRAS, ENGENHARIA - PLANEJAMENTO, EQUIPE CAMPO - VISTORIA, FORNECEDOR, JURIDICO, NOC - TELEFONIA REPARO, NOC - TELEFONIA SERVICOS, PROJETOS, REDE EXTERNA, REDE EXTERNA - PLANEJAMENTO, SUPRIMENTOS).
+- Entram pelo comando `import_catalog` com `apps/tickets/data/catalogo_2026-12-04.json` (status da planilha; encerramento provisório CONCLUIDO/OUTROS; abertura = lista padrão). Procedimento no README ("Atualizar o catálogo").
+- A planilha é a forma simplificada do Atrix (status e substatus viram "STATUS | SUBSTATUS"). O Atrix (consulta da sessão "Duvidas Departamento-Classificações") serviu só de base para o que faltava na planilha: abertura/encerramento dos 11 novos e encerramento de quem estava com o provisório CONCLUIDO/OUTROS. Valores de teste do histórico ficaram de fora. Status de 6 departamentos sem status na planilha (SUPORTE ISP, INFRAESTRUTURA - IMPLANTACAO, OSP - CADASTRO, SUPRIMENTOS COTACAO PARCEIRO, COBRANCA, PRE VENDAS - LAST MILE) foram montados no formato "STATUS | SUBSTATUS": grupo igual ao da planilha para o mesmo substatus; senão pelo status do Atrix (On Hold = EM ESPERA; In Progress/Customer-Reply = EM PROGRESSO); sem nenhum dos dois, EM PROGRESSO (7 casos, revisar no admin se precisar).
+- Não encontrados no Atrix (ficam com o padrão provisório): COMPRAS, ENGENHARIA - PLANEJAMENTO, EQUIPE CAMPO - VISTORIA, FORNECEDOR, PROJETOS, REDE EXTERNA - PLANEJAMENTO, SUPRIMENTOS, CMO - MIGRACAO, CLIENTE, OPERAÇÃO DE CAMPO B2B, COMPRAS B2B, S&OP, SESMT. Sem uso no Atrix: JURIDICO, OSP - LICENCIAMENTO, PRODUTOS, REVERSAO DE REAJUSTE.
+
 ## Pendências e lembretes
+
+- [ ] Rodar no servidor: `import_catalog apps/tickets/data/catalogo_2026-12-04.json` (simular, depois `--apply`), com backup antes.
 
 - [ ] Criar a macro global `{$ZABBIX.URL}` no Zabbix (Administration → General → Macros) para o chamado trazer o link do evento.
 - [ ] Revogar o token da API do Zabbix usado pelo script (trafegou por HTTP).
@@ -67,6 +76,6 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 ## Como retomar
 
 1. Ler `CLAUDE.md` (regras e comandos) e este arquivo.
-2. `.\.venv\Scripts\python.exe manage.py test` deve passar (115 testes).
+2. `.\.venv\Scripts\python.exe manage.py test` deve passar (122 testes).
 3. Mudanças no Zabbix: sempre rodar o script sem `--apply` primeiro e conferir a simulação.
 4. Deploy com migração: o usuário faz backup do SQLite antes (`manage.py backup_sqlite`).

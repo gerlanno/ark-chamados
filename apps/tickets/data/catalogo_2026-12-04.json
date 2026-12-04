@@ -1,0 +1,361 @@
+{
+  "_descricao": "Complemento do catálogo (04/12/2026), no formato simplificado da planilha 'Ajustes ARK Chamados'. (1) 11 departamentos que estavam só na aba de status, com os status da planilha. (2) O Atrix serviu de base só para o que faltava na planilha: abertura/encerramento dos 11 novos e encerramento de quem estava com o provisório. Valores de teste do histórico do Atrix foram retirados. Encerramento CONCLUIDO/OUTROS onde o Atrix não tem nada; abertura vazia = lista padrão. (3) Status dos departamentos sem status na planilha, no formato 'STATUS | SUBSTATUS': grupo igual ao usado na planilha para o mesmo substatus; se a planilha não tem, pelo status do Atrix (On Hold = EM ESPERA; In Progress/Customer-Reply = EM PROGRESSO); sem nenhum dos dois, EM PROGRESSO.",
+  "departments": {
+    "COMPRAS": {
+      "opening": [],
+      "closure": [
+        "CONCLUIDO",
+        "OUTROS"
+      ],
+      "statuses": [
+        "EM PROGRESSO | AGUARDANDO FORNECEDOR",
+        "EM PROGRESSO | COTACAO COMPRA",
+        "EM PROGRESSO | EMISSAO PEDIDO COMPRA",
+        "EM PROGRESSO | ENTRADA NF FORNECEDOR",
+        "EM PROGRESSO | PEDIDO EM FABRICACAO",
+        "EM PROGRESSO | PROJETO ESPECIAL",
+        "EM PROGRESSO | SOLICITACAO COMPRA DE MATERIAL"
+      ]
+    },
+    "ENGENHARIA - PLANEJAMENTO": {
+      "opening": [],
+      "closure": [
+        "CONCLUIDO",
+        "OUTROS"
+      ],
+      "statuses": [
+        "EM PROGRESSO | EMISSAO HLD PROJETO ESTRUTURANTE",
+        "EM PROGRESSO | CRIAR PJETO HLD"
+      ]
+    },
+    "EQUIPE CAMPO - VISTORIA": {
+      "opening": [],
+      "closure": [
+        "CONCLUIDO",
+        "OUTROS"
+      ],
+      "statuses": [
+        "EM PROGRESSO | VISTORIA TECNICA - LICENCIAMENTO REDE"
+      ]
+    },
+    "FORNECEDOR": {
+      "opening": [],
+      "closure": [
+        "CONCLUIDO",
+        "OUTROS"
+      ],
+      "statuses": [
+        "EM PROGRESSO | AGENDAMENTO PARCEIRO",
+        "EM PROGRESSO | ASO / PCMSO / NRS",
+        "EM PROGRESSO | ATIVACAO SERVICO - PARCEIRO",
+        "EM PROGRESSO | ATUALIZACAO DOCUMENTACAO TECNICA",
+        "EM PROGRESSO | ENVIO RELATORIO ATIVACAO",
+        "EM PROGRESSO | REDE EXTERNA PARCEIRO"
+      ]
+    },
+    "JURIDICO": {
+      "opening": [],
+      "closure": [
+        "CONCLUIDO",
+        "OUTROS"
+      ],
+      "statuses": [
+        "EM PROGRESSO | ANALISE DE CONTRATO",
+        "EM PROGRESSO | ANALISE DE DOCUMENTACAO",
+        "EM PROGRESSO | ASSINATURA DE CONTRATO",
+        "EM PROGRESSO | ELABORACAO DEFESA NOTIFICACAO"
+      ]
+    },
+    "NOC - TELEFONIA REPARO": {
+      "opening": [
+        "ANÁLISE DE FALHA RECORRENTE",
+        "ATIVAÇÂO DE SERVIÇO DE REDE (SNMP, ICMP, DHCP)",
+        "BLOQUEIO CLIENTE",
+        "CHAMADO COM OPERADORA - TELEFONIA",
+        "CONFIGURAÇÃO",
+        "DESBLOQUEIO CLIENTE",
+        "DESTINO OU APLICAÇÃO ESPECIFICA",
+        "ERRO/FALHA NA LIGAÇÃO",
+        "FALHA NO EQUIPAMENTO",
+        "FIREWALL",
+        "FONTES",
+        "GERAL",
+        "INDISPONIBILIDADE DE RAMAL",
+        "INDISPONIBILIDADE DO TRONCO SIP",
+        "LIBERAÇÃO DE FILTRO",
+        "LIBERAÇÃO DE PORTAS",
+        "LIGAÇÃO - MUDA",
+        "LIGAÇÃO - NÃO REALIZA",
+        "LIGAÇÃO - NÃO RECEBE",
+        "LIGAÇÃO - NÃO RECEBE E NÃO REALIZA",
+        "LIGAÇÃO - RUÍDO",
+        "MUDANÇA DE TECNOLOGIA / INFRAESTRUTURA",
+        "NÃO RECEBE/REALIZA LIGAÇÃO",
+        "OUTROS",
+        "PRODUTOS CONTRATADOS",
+        "SERVIÇO DE DADOS - TOTAL",
+        "SERVIÇO ESPECIFICO",
+        "SITE ESPECIFICO"
+      ],
+      "closure": [
+        "CONSUMO",
+        "EQUIPAMENTO",
+        "ERRO/FALHA CONFIGURAÇÃO (ATIVAÇÃO)",
+        "ERRO/FALHA DE CONFIGURAÇÃO",
+        "FALHA DE SOFTWARE",
+        "FALHA FISICA",
+        "FALHA NÃO IDENTIFICADA",
+        "FALHA REDE INTERNA",
+        "FORA DO ESCOPO",
+        "FORNECEDOR",
+        "NOVA ROTA",
+        "NOVO SERVIÇO",
+        "OUTROS",
+        "REDE ÓPTICA",
+        "SOLICITAÇÃO DO CLIENTE",
+        "TRAVADO"
+      ],
+      "statuses": [
+        "EM ESPERA |PENDENTE CLIENTE",
+        "EM ESPERA |PENDENTE AGENDAMENTO",
+        "EM ESPERA |PENDENTE TERCEIROS",
+        "EM PROGRESSO |PENDENTE VALIDACAO",
+        "EM ESPERA |PARCEIRO ACIONADO"
+      ]
+    },
+    "NOC - TELEFONIA SERVICOS": {
+      "opening": [
+        "ATIVAÇÂO DE SERVIÇO DE REDE (SNMP, ICMP, DHCP)",
+        "BLOQUEIO CLIENTE",
+        "CONFIGURAÇÃO",
+        "LIGAÇÃO - NÃO RECEBE",
+        "LIGAÇÃO - NÃO RECEBE E NÃO REALIZA",
+        "SERVIÇO DE DADOS - TOTAL",
+        "SERVIÇO ESPECIFICO"
+      ],
+      "closure": [
+        "EQUIPAMENTO",
+        "ERRO/FALHA CONFIGURAÇÃO (ATIVAÇÃO)",
+        "ERRO/FALHA DE CONFIGURAÇÃO",
+        "FALHA REDE INTERNA",
+        "FORA DO ESCOPO",
+        "NOVA ROTA",
+        "SOLICITAÇÃO DO CLIENTE"
+      ],
+      "statuses": [
+        "EM ESPERA |PENDENTE CLIENTE",
+        "EM ESPERA |PENDENTE AGENDAMENTO",
+        "EM ESPERA |PENDENTE TERCEIROS",
+        "EM PROGRESSO |PENDENTE VALIDACAO",
+        "EM ESPERA |PARCEIRO ACIONADO"
+      ]
+    },
+    "PROJETOS": {
+      "opening": [],
+      "closure": [
+        "CONCLUIDO",
+        "OUTROS"
+      ],
+      "statuses": [
+        "EM ESPERA |AGUARDANDO VISTORIA",
+        "EM PROGRESSO | EM ELABORACAO"
+      ]
+    },
+    "REDE EXTERNA": {
+      "opening": [],
+      "closure": [
+        "CONCLUIDO",
+        "OUTROS"
+      ],
+      "statuses": [
+        "EM PROGRESSO | ABORDAGEM POP"
+      ]
+    },
+    "REDE EXTERNA - PLANEJAMENTO": {
+      "opening": [],
+      "closure": [
+        "CONCLUIDO",
+        "OUTROS"
+      ],
+      "statuses": [
+        "EM PROGRESSO | ANALISE PROJETO REDE EXTERNA",
+        "EM PROGRESSO | DESIGNACAO FACILIDADES REDE",
+        "EM PROGRESSO | ESTUDO PROJETO REDE EXTERNA",
+        "EM PROGRESSO | LICENCIAMENTO - INFRAESTRUTURA",
+        "EM PROGRESSO | LICENCIAMENTO - POSTES",
+        "EM PROGRESSO | LICENCIAMENTO - REDE LONGA DISTANCIA",
+        "EM PROGRESSO | PLANEJAMENTO REDE EXTERNA"
+      ]
+    },
+    "SUPRIMENTOS": {
+      "opening": [],
+      "closure": [
+        "CONCLUIDO",
+        "OUTROS"
+      ],
+      "statuses": [
+        "EM PROGRESSO | CONTRATO LAST MILE",
+        "EM PROGRESSO | COTACAO LAST MILE"
+      ]
+    },
+    "ARRECADACAO": {
+      "opening": [],
+      "closure": [
+        "Solicitação Atendida",
+        "Solicitação Cancelada"
+      ],
+      "statuses": []
+    },
+    "COP REDE - ACESSO": {
+      "opening": [],
+      "closure": [
+        "Solicitação Atendida"
+      ],
+      "statuses": []
+    },
+    "ENGENHARIA - IMPLANTACAO": {
+      "opening": [],
+      "closure": [
+        "HANDOVER APROVADO",
+        "HANDOVER VALIDADO",
+        "PROJETO CONCLUIDO",
+        "PROJETO EXECUTADO"
+      ],
+      "statuses": []
+    },
+    "FACILIDADE B2B": {
+      "opening": [],
+      "closure": [
+        "DUPLICIDADE"
+      ],
+      "statuses": []
+    },
+    "SUPORTE ISP": {
+      "opening": [],
+      "closure": [
+        "AR CONDICIONADO DANIFICADO",
+        "ATAQUE DDOS",
+        "ATENUAÇÃO",
+        "ATENUAÇÃO/DESGASTE NA FIBRA",
+        "ATENUAÇÃO/FIBRA INVERTIDA",
+        "BANCO DE BATERIAS",
+        "BATERIA/FONTE EM DESCARGA",
+        "BLOQUEIO FINANCEIRO",
+        "BLOQUEIO REALIZADO",
+        "CABO OU CORDÃO DESCONECTADO",
+        "CAUSA NÃO IDENTIFICADA",
+        "CONSUMO",
+        "DESBLOQUEIO REALIZADO",
+        "DESCOMISSIONAMENTO",
+        "EQUIPAMENTO",
+        "ERRO/FALHA CONFIGURAÇÃO (ATIVAÇÃO)",
+        "ERRO/FALHA DE CONFIGURAÇÃO",
+        "ERRO/FALHA DE CONFIGURAÇÃO SERVIÇO",
+        "FALHA DE REDE METROPOLITANA/TRANSMISSAO",
+        "FALHA DE SOFTWARE",
+        "FALHA ELETRICA",
+        "FALHA FISICA",
+        "FALHA NÃO IDENTIFICADA",
+        "FALHA REDE INTERNA",
+        "FALTA DE ENERGIA",
+        "FONTE",
+        "FORA DO ESCOPO",
+        "FORNECEDOR",
+        "GERADOR NÃO ENTROU",
+        "HARDWARE",
+        "HARDWARE/CAIXA DANIFICADA",
+        "MANUTENÇÃO EMERGENCIAL",
+        "MANUTENÇÃO PREVENTIVA",
+        "MUDANÇA DE PONTO",
+        "NOVA ROTA",
+        "NOVO SERVIÇO",
+        "OSCILAÇÃO",
+        "OSCILAÇÃO DE RADIO",
+        "PENDENCIA FINANCEIRA",
+        "PORTA BLOQUEADA",
+        "PORTA DOWN",
+        "QUEIMA DE FUSÍVEL OU DISJUNTOR",
+        "REDE ÓPTICA",
+        "RETIFICADORA",
+        "RUPTURA",
+        "RUPTURA/ARRASTO DE REDE",
+        "RUPTURA/CURTO CIRCUITO",
+        "RUPTURA/INCENDIO",
+        "RUPTURA/OBRAS",
+        "RUPTURA/VANDALISMO",
+        "SOLICITAÇÃO DO CLIENTE",
+        "Sem Causa Associada",
+        "TECNOLOGIA OBSOLETA",
+        "TRANSCEIVER",
+        "TRAVADO"
+      ],
+      "statuses": [
+        "EM ESPERA | AGUARDANDO DADOS",
+        "EM PROGRESSO | ANALISAR RESPOSTA",
+        "EM PROGRESSO | EM TRATATIVA",
+        "EM ESPERA | PARCEIRO ACIONADO",
+        "EM ESPERA | PENDENTE CLIENTE",
+        "EM ESPERA | PENDENTE TERCEIROS",
+        "EM PROGRESSO | PENDENTE VALIDACAO"
+      ]
+    },
+    "TI - SISTEMAS": {
+      "opening": [],
+      "closure": [
+        "Sem Causa Associada"
+      ],
+      "statuses": []
+    },
+    "SUPRIMENTOS COTACAO PARCEIRO": {
+      "opening": [],
+      "closure": [],
+      "statuses": [
+        "EM PROGRESSO | CONTRATO LAST MILE",
+        "EM PROGRESSO | COTACAO LAST MILE"
+      ]
+    },
+    "COBRANCA": {
+      "opening": [],
+      "closure": [],
+      "statuses": [
+        "EM PROGRESSO | PENDENTE VALIDACAO"
+      ]
+    },
+    "INFRAESTRUTURA - IMPLANTACAO": {
+      "opening": [],
+      "closure": [],
+      "statuses": [
+        "EM ESPERA | AGENDAMENTO",
+        "EM PROGRESSO | AGUARDANDO TECNICO CAMPO",
+        "EM PROGRESSO | ATIVACAO SERVICO - CAMPO",
+        "PENDENCIA | DOCUMENTACAO TECNICA",
+        "EM PROGRESSO | EMISSAO ESBOCO RESERVA",
+        "EM PROGRESSO | ENCAMINHADO AO TECNICO",
+        "EM PROGRESSO | ENVIO RELATORIO ATIVACAO",
+        "EM PROGRESSO | INFRAESTRUTURA",
+        "EM PROGRESSO | REDE EXTERNA CAMPO",
+        "EM PROGRESSO | TESTE RFC/CONECTIVIDADE",
+        "EM PROGRESSO | VISTORIA TECNICA"
+      ]
+    },
+    "OSP - CADASTRO": {
+      "opening": [],
+      "closure": [],
+      "statuses": [
+        "EM PROGRESSO | AMPLIACAO DE CONDOMINIO / SHOPPING",
+        "EM PROGRESSO | CADASTRO DE REDE CONECT MASTER",
+        "EM PROGRESSO | CADASTRO FACILIDADES CONECT MASTER",
+        "EM PROGRESSO | INVENTARIO DE REDE",
+        "EM PROGRESSO | AGUARDANDO BAIXA",
+        "EM ESPERA | PENDENTE CLIENTE"
+      ]
+    },
+    "PRE VENDAS - LAST MILE": {
+      "opening": [],
+      "closure": [],
+      "statuses": [
+        "EM ESPERA | AGUARDANDO PARCEIRO"
+      ]
+    }
+  }
+}

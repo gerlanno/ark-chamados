@@ -13,7 +13,7 @@ Interface, mensagens de commit e documentação em **português**.
 ## Comandos (Windows)
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py test          # suíte completa (115 testes em 04/12/2026)
+.\.venv\Scripts\python.exe manage.py test          # suíte completa (122 testes em 04/12/2026)
 .\.venv\Scripts\python.exe manage.py runserver 8472
 npm run build:css                                  # após mudar classes Tailwind nos templates
 ```
@@ -31,6 +31,7 @@ npm run build:css                                  # após mudar classes Tailwin
 - `git stash@{0}` "redesign-gemini (congelado)" fica intocado.
 - Regras de negócio do chamado (auditoria imutável, só o responsável altera status/anota, encerrado bloqueia tudo, nada é excluído fisicamente) estão no README e nos testes; não afrouxar.
 - Dados do chamado e Ticket Bdesk: só o responsável atribuído ou Admin altera (regra no serviço, não só na tela).
+- Catálogo (departamentos, classificações, status) em lote: JSON em `apps/tickets/data/` + `manage.py import_catalog` (simula sem `--apply`, só acrescenta). Não criar migração de dados para isso.
 - Modais **não fecham ao clicar no fundo** (perda do que foi digitado); fecham por X, Cancelar ou Esc.
 
 ## Integração Zabbix

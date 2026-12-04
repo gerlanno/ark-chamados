@@ -12,6 +12,7 @@ from unittest import mock
 from django.core.exceptions import PermissionDenied
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError, connections, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -2096,6 +2097,130 @@ class OverviewFilterTests(TestCase):
         )
         self.assertEqual(data["timeline"]["unit"], "week")
         self.assertEqual(data["timeline"]["opened_total"], 2)
+
+
+class ImportCatalogCommandTests(TestCase):
+    """Comando import_catalog: simula por padrão, só acrescenta, sem duplicar."""
+
+    def _write(self, data) -> str:
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        with tmp:
+            json.dump(data, tmp, ensure_ascii=False)
+        self.addCleanup(Path(tmp.name).unlink)
+        return tmp.name
+
+    def _run(self, path, *args) -> str:
+        out = StringIO()
+        call_command("import_catalog", path, *args, stdout=out)
+        return out.getvalue()
+
+    def test_dry_run_writes_nothing(self):
+        path = self._write({"departments": {"DEPTO TESTE": {"closure": ["CONCLUIDO"], "statuses": ["EM PROGRESSO | X"]}}})
+        out = self._run(path)
+        self.assertIn("SIMULAÇÃO", out)
+        self.assertIn("[novo] DEPTO TESTE", out)
+        self.assertFalse(Department.objects.filter(name="DEPTO TESTE").exists())
+
+    def test_apply_creates_and_is_idempotent(self):
+        from apps.tickets.models import ClosureClassification, DepartmentStatus
+
+        path = self._write(
+            {
+                "departments": {
+                    "DEPTO TESTE": {
+                        "opening": ["ABERTURA A"],
+                        "closure": ["CONCLUIDO", "OUTROS"],
+                        "statuses": ["EM PROGRESSO | X", "  em progresso |  x  "],
+                    }
+                }
+            }
+        )
+        before = Department.objects.count()
+        out = self._run(path, "--apply")
+        self.assertIn("Aplicado.", out)
+        dept = Department.objects.get(name="DEPTO TESTE")
+        self.assertTrue(dept.is_active)
+        self.assertEqual(dept.display_order, max(Department.objects.exclude(pk=dept.pk).values_list("display_order", flat=True)) + 1)
+        self.assertEqual(list(DepartmentStatus.objects.filter(department=dept).values_list("name", flat=True)), ["EM PROGRESSO | X"])
+        self.assertEqual(
+            list(ClosureClassification.objects.filter(department=dept).order_by("display_order").values_list("name", flat=True)),
+            ["CONCLUIDO", "OUTROS"],
+        )
+        self.assertEqual(get_allowed_opening_classifications(dept), ["ABERTURA A"])
+
+        out = self._run(path, "--apply")
+        self.assertIn("Departamentos novos: 0 · abertura: 0 · encerramento: 0 · status: 0", out)
+        self.assertEqual(Department.objects.count(), before + 1)
+
+    def test_existing_department_only_gets_missing_items(self):
+        from apps.tickets.models import ClosureClassification
+
+        dept = Department.objects.get(name="SUPORTE N1")
+        existing = ClosureClassification.objects.filter(department=dept).first()
+        path = self._write(
+            {"departments": {"suporte n1": {"closure": [existing.name.lower(), "NOVA CLASSIFICACAO TESTE"]}}}
+        )
+        count = ClosureClassification.objects.filter(department=dept).count()
+        out = self._run(path, "--apply")
+        self.assertIn("[existe] SUPORTE N1", out)
+        self.assertEqual(ClosureClassification.objects.filter(department=dept).count(), count + 1)
+        self.assertTrue(ClosureClassification.objects.filter(department=dept, name="NOVA CLASSIFICACAO TESTE").exists())
+
+    def test_accent_variant_is_not_created(self):
+        path = self._write({"departments": {"PÓS VENDAS TECNICO": {"statuses": ["EM PROGRESSO | Y"]}}})
+        before = Department.objects.count()
+        out = self._run(path, "--apply")
+        self.assertIn('parece ser "POS VENDAS TECNICO"', out)
+        self.assertEqual(Department.objects.count(), before)
+
+    def test_inactive_department_is_not_reactivated(self):
+        dept = Department.objects.get(name="SUPORTE N1")
+        Department.objects.filter(pk=dept.pk).update(is_active=False)
+        path = self._write({"departments": {"SUPORTE N1": {"statuses": ["EM PROGRESSO | Z"]}}})
+        out = self._run(path, "--apply")
+        self.assertIn("não foi reativado", out)
+        dept.refresh_from_db()
+        self.assertFalse(dept.is_active)
+
+    def test_invalid_files_are_rejected(self):
+        for data in ({}, {"departments": {"X": {"abertura": []}}}, {"departments": {"X": {"statuses": "texto"}}}):
+            with self.assertRaises(CommandError):
+                self._run(self._write(data))
+        bad = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8")
+        with bad:
+            bad.write("{nao e json")
+        self.addCleanup(Path(bad.name).unlink)
+        with self.assertRaises(CommandError):
+            self._run(bad.name)
+
+    def test_shipped_catalog_file_imports_the_11_departments(self):
+        from django.conf import settings as dj_settings
+
+        path = str(Path(dj_settings.BASE_DIR) / "apps" / "tickets" / "data" / "catalogo_2026-12-04.json")
+        before = Department.objects.count()
+        out = self._run(path, "--apply")
+        self.assertIn("Departamentos novos: 11", out)
+        self.assertEqual(Department.objects.count(), before + 11)
+        self.assertNotIn("[ignorado]", out)
+
+        from apps.tickets.models import ClosureClassification
+
+        # Onde o Atrix tem encerramento, o provisório CONCLUIDO não entra; onde não tem, entra.
+        noc = Department.objects.get(name="NOC - TELEFONIA REPARO")
+        noc_closure = set(ClosureClassification.objects.filter(department=noc).values_list("name", flat=True))
+        self.assertIn("OUTROS", noc_closure)
+        self.assertNotIn("CONCLUIDO", noc_closure)
+        compras = Department.objects.get(name="COMPRAS")
+        self.assertEqual(
+            set(ClosureClassification.objects.filter(department=compras).values_list("name", flat=True)),
+            {"CONCLUIDO", "OUTROS"},
+        )
+        # Valores de teste do histórico do Atrix ficaram de fora
+        self.assertFalse(ClosureClassification.objects.filter(name__in=["TESTE TI", "TICKETS"]).exists())
+
+        # Segunda execução não cria nada
+        out = self._run(path, "--apply")
+        self.assertIn("Departamentos novos: 0 · abertura: 0 · encerramento: 0 · status: 0", out)
 
 
 class LoggingSettingsTests(TestCase):

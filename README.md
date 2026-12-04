@@ -58,6 +58,24 @@ npm install
 npm run build:assets
 ```
 
+### Atualizar o catálogo (departamentos, classificações e status)
+
+Departamentos, classificações de abertura/encerramento e status por departamento podem ser criados pelo admin (`/admin/`) ou em lote por um arquivo JSON em `apps/tickets/data/`:
+
+```json
+{"departments": {"COMPRAS": {"opening": ["..."], "closure": ["CONCLUIDO"], "statuses": ["EM PROGRESSO | ..."]}}}
+```
+
+O comando só acrescenta (nunca apaga, desativa nem renomeia) e simula por padrão. No servidor, depois do deploy que trouxe o arquivo, abra o **Terminal** do container no Coolify e faça o backup antes:
+
+```sh
+python manage.py backup_sqlite
+python manage.py import_catalog apps/tickets/data/catalogo_2026-12-04.json          # simula e mostra o que vai criar
+python manage.py import_catalog apps/tickets/data/catalogo_2026-12-04.json --apply  # grava
+```
+
+Rodar de novo o mesmo arquivo não duplica nada. Nome de departamento que só difere de um existente por acento/pontuação ("PÓS VENDAS" x "POS VENDAS") é ignorado com aviso.
+
 ### Backup Manual do SQLite
 
 ```powershell
