@@ -30,7 +30,9 @@ class Department(models.Model):
     class Meta:
         verbose_name = "Departamento Solucionador"
         verbose_name_plural = "Departamentos Solucionadores"
-        ordering = ["display_order", "name"]
+        # Ordem alfabética em todas as listas (abertura, transferência, filtros). O campo
+        # display_order ficou da carga da planilha e não define mais a ordem.
+        ordering = ["name"]
 
     def __str__(self) -> str:
         return self.name

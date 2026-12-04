@@ -14,9 +14,10 @@ from .models import (
 
 @admin.register(Department)
 class DepartmentAdmin(admin.ModelAdmin):
-    list_display = ("name", "display_order", "is_active", "created_at")
-    list_editable = ("display_order", "is_active")
+    list_display = ("name", "is_active", "created_at")
+    list_editable = ("is_active",)
     search_fields = ("name",)
+    exclude = ("display_order",)
 
 
 @admin.register(OpeningClassification)

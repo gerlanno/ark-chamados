@@ -2099,6 +2099,48 @@ class OverviewFilterTests(TestCase):
         self.assertEqual(data["timeline"]["opened_total"], 2)
 
 
+class DepartmentOrderingTests(TestCase):
+    """Listas de departamento em ordem alfabética (a ordem da planilha não vale mais)."""
+
+    def test_department_lists_are_alphabetical(self):
+        admin = User.objects.create_superuser(email="adm.ordem@ark.com", name="Admin", password="admin123")
+        # Departamento com ordem de planilha "no começo" continua no lugar alfabético
+        Department.objects.create(name="ZZZ ULTIMO", display_order=0, is_active=True)
+        names = list(Department.objects.filter(is_active=True).values_list("name", flat=True))
+        self.assertEqual(names, sorted(names))
+        self.assertEqual(names[-1], "ZZZ ULTIMO")
+
+        dept = Department.objects.get(name="SUPORTE N1")
+        ticket = create_ticket(
+            actor=admin,
+            client_code="CLI-1",
+            designator="DES-1",
+            bdesk_ticket="",
+            contact_email="c@cliente.com",
+            contact_info="Contato",
+            solver_department=dept,
+            classification=get_allowed_opening_classifications(dept)[0],
+            priority=Ticket.Priority.MEDIUM,
+            subject="Ordem",
+            description="Teste.",
+        )
+        assign_ticket_to_user(ticket=ticket, actor=admin)
+        self.client.force_login(admin)
+        html = self.client.get(reverse("tickets:ticket_detail", args=[ticket.id]), HTTP_HX_REQUEST="true").content.decode()
+        block = html[html.index('id="transferDeptSelect"'):]
+        block = block[: block.index("</select>")]
+        options = re.findall(r'<option value="\d+"[^>]*>\s*(.*?)\s*</option>', block)
+        self.assertGreater(len(options), 10)
+        self.assertEqual(options, sorted(options))
+        self.assertNotIn("SUPORTE N1", options)
+
+        html = self.client.get(reverse("tickets:new_ticket_modal")).content.decode()
+        block = html[html.index('name="solver_department"'):]
+        block = block[: block.index("</select>")]
+        options = re.findall(r'<option value="\d+"[^>]*>\s*(.*?)\s*</option>', block)
+        self.assertEqual(options, sorted(options))
+
+
 class ImportCatalogCommandTests(TestCase):
     """Comando import_catalog: simula por padrão, só acrescenta, sem duplicar."""
 
