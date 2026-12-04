@@ -13,7 +13,7 @@ Interface, mensagens de commit e documentação em **português**.
 ## Comandos (Windows)
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py test          # suíte completa (127 testes em 04/12/2026)
+.\.venv\Scripts\python.exe manage.py test          # suíte completa (132 testes em 04/12/2026)
 .\.venv\Scripts\python.exe manage.py runserver 8472
 npm run build:css                                  # após mudar classes Tailwind nos templates
 ```
@@ -29,7 +29,7 @@ npm run build:css                                  # após mudar classes Tailwin
 - **Nunca commitar nem publicar** `resources/` (tem senhas de produção), `zabbix_actions_backup/` (e-mails de clientes), `Conversas/`, `VEREDITO_ARK_CHAMADOS.md` e o HTML do Gemini — todos ignorados pelo git.
 - Nunca colocar tokens (ARK_ZABBIX_TOKEN, token da API do Zabbix) em código, docs ou chat.
 - `git stash@{0}` "redesign-gemini (congelado)" fica intocado.
-- Regras de negócio do chamado (auditoria imutável, só o responsável altera status/anota, encerrado bloqueia tudo, nada é excluído fisicamente) estão no README e nos testes; não afrouxar.
+- Regras de negócio do chamado (auditoria imutável, só o responsável altera status/anota, encerrado bloqueia tudo, nada é excluído fisicamente) estão no README e nos testes; não afrouxar. Única exceção: o comando `zerar_chamados` (limpeza da fila inteira, só pelo terminal, com backup e confirmação); não criar outra forma de excluir.
 - Dados do chamado e Ticket Bdesk: só o responsável atribuído ou Admin altera (regra no serviço, não só na tela).
 - Catálogo (departamentos, classificações, status) em lote: JSON em `apps/tickets/data/` + `manage.py import_catalog` (simula sem `--apply`, só acrescenta). Não criar migração de dados para isso.
 - Modais **não fecham ao clicar no fundo** (perda do que foi digitado); fecham por X, Cancelar ou Esc.

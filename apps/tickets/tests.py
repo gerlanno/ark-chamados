@@ -2386,3 +2386,80 @@ class LoggingSettingsTests(TestCase):
         module = self._load_settings(["manage.py", "test"])
         self.assertTrue(module.TESTING)
         self.assertFalse(hasattr(module, "LOGGING"))
+
+
+class ZerarChamadosCommandTests(TestCase):
+    """Comando único para limpar a fila: apaga chamados, histórico e imagens; mantém o resto."""
+
+    def setUp(self):
+        self._media_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._media_tmp.cleanup)
+        media_override = override_settings(MEDIA_ROOT=self._media_tmp.name)
+        media_override.enable()
+        self.addCleanup(media_override.disable)
+
+        self.user = User.objects.create_user(email="zerar@ark.com", name="Zerar Teste", password="user123")
+        self.dept = Department.objects.get(name="SUPORTE N1")
+        self.ticket = self._create("Primeiro")
+        self._create("Segundo")
+        assign_ticket_to_user(ticket=self.ticket, actor=self.user)
+        note = add_ticket_note(
+            ticket=self.ticket, actor=self.user, text="Com imagem", uploaded_files=[_make_test_image()]
+        )
+        self.image_path = Path(note.attachments.get().file.path)
+        self.assertTrue(self.image_path.exists())
+
+    def _create(self, subject):
+        return create_ticket(
+            actor=self.user,
+            client_code="CLI-Z",
+            designator="DES-Z",
+            bdesk_ticket="",
+            contact_email="z@cliente.com",
+            contact_info="Contato",
+            solver_department=self.dept,
+            classification=get_allowed_opening_classifications(self.dept)[0],
+            priority=Ticket.Priority.MEDIUM,
+            subject=subject,
+            description="Teste.",
+        )
+
+    def _run(self, *args):
+        out = StringIO()
+        call_command("zerar_chamados", *args, stdout=out)
+        return out.getvalue()
+
+    def test_dry_run_deletes_nothing(self):
+        output = self._run()
+        self.assertIn("SIMULAÇÃO", output)
+        self.assertEqual(Ticket.objects.count(), 2)
+        self.assertTrue(self.image_path.exists())
+
+    def test_apply_deletes_tickets_events_and_images_but_keeps_catalog_and_users(self):
+        depts_before = Department.objects.count()
+        self._run("--apply", "--noinput", "--sem-backup")
+        self.assertEqual(Ticket.objects.count(), 0)
+        self.assertEqual(TicketEvent.objects.count(), 0)
+        self.assertEqual(TicketAttachment.objects.count(), 0)
+        self.assertFalse(self.image_path.exists())
+        self.assertEqual(Department.objects.count(), depts_before)
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+    def test_protocol_continues_unless_reset(self):
+        self._run("--apply", "--noinput", "--sem-backup")
+        self.assertTrue(self._create("Depois").protocol.endswith("-00003"))
+        self._run("--apply", "--noinput", "--sem-backup", "--zerar-protocolo")
+        self.assertTrue(self._create("Recomeço").protocol.endswith("-00001"))
+
+    def test_wrong_confirmation_cancels(self):
+        with mock.patch("builtins.input", return_value="sim"):
+            with self.assertRaises(CommandError):
+                self._run("--apply", "--sem-backup")
+        self.assertEqual(Ticket.objects.count(), 2)
+
+    def test_apply_runs_backup_first(self):
+        with mock.patch("apps.tickets.management.commands.zerar_chamados.call_command") as backup:
+            self._run("--apply", "--noinput")
+        backup.assert_called_once()
+        self.assertEqual(backup.call_args.args[0], "backup_sqlite")
+        self.assertEqual(Ticket.objects.count(), 0)

@@ -1,6 +1,6 @@
 # Handoff — ARK Chamados (atualizado em 04/12/2026)
 
-Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy conhecido: commit `ca9e228` (04/12/2026), com o catálogo importado; `1db1a75` (ordem alfabética dos departamentos) enviado para o deploy. Suíte: 127 testes.
+Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy conhecido: commit `ca9e228` (04/12/2026), com o catálogo importado; `1db1a75` (ordem alfabética dos departamentos) enviado para o deploy. Suíte: 132 testes.
 
 ## O que foi entregue
 
@@ -70,7 +70,7 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 
 - [ ] Criar a macro global `{$ZABBIX.URL}` no Zabbix (Administration → General → Macros) para o chamado trazer o link do evento.
 - [ ] Revogar o token da API do Zabbix usado pelo script (trafegou por HTTP).
-- [ ] Excluir (exclusão lógica, Admin) os chamados de teste ARK-03122026-00006 e 00007, se ainda não foi feito.
+- [ ] Zerar a fila em produção antes de a operação valer: `python manage.py zerar_chamados` (simula) e depois `--apply` (faz backup, pede para digitar ZERAR). Apaga chamados, histórico, anotações e imagens; mantém usuários, catálogo e logs do servidor. Isso também limpa os chamados de teste ARK-03122026-00006 e 00007. Decidir se usa `--zerar-protocolo`.
 - [ ] Opcional: o **Esc** ainda fecha os modais e também descarta o que foi digitado; avaliar se deve pedir confirmação.
 - [ ] Opcional: filtro "Normalizados no Zabbix" na fila (o campo `monitoring_resolved_at` já existe).
 - [ ] Opcional: anotações registradas em ordem de conversa (hoje a mais recente fica no topo).
@@ -79,6 +79,6 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 ## Como retomar
 
 1. Ler `CLAUDE.md` (regras e comandos) e este arquivo.
-2. `.\.venv\Scripts\python.exe manage.py test` deve passar (127 testes).
+2. `.\.venv\Scripts\python.exe manage.py test` deve passar (132 testes).
 3. Mudanças no Zabbix: sempre rodar o script sem `--apply` primeiro e conferir a simulação.
 4. Deploy com migração: o usuário faz backup do SQLite antes (`manage.py backup_sqlite`).

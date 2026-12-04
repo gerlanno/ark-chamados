@@ -77,6 +77,17 @@ python manage.py import_catalog apps/tickets/data/catalogo_2026-12-04.json --app
 
 Rodar de novo o mesmo arquivo não duplica nada. Nome de departamento que só difere de um existente por acento/pontuação ("PÓS VENDAS" x "POS VENDAS") é ignorado com aviso.
 
+### Zerar a fila de chamados (limpeza antes de começar a operação)
+
+Exceção única à regra de que nada é excluído: o comando `zerar_chamados` apaga **todos** os chamados com anotações, histórico e imagens. Usuários, departamentos, classificações, status e os logs do servidor ficam. No Terminal do container no Coolify:
+
+```sh
+python manage.py zerar_chamados                    # simula e mostra quantos itens seriam apagados
+python manage.py zerar_chamados --apply            # faz backup do SQLite, pede para digitar ZERAR e apaga
+```
+
+A numeração dos protocolos continua de onde parou; para recomeçar do `00001`, acrescente `--zerar-protocolo`. As imagens não entram no backup do SQLite: depois de apagadas, não voltam.
+
 ### Backup Manual do SQLite
 
 ```powershell
