@@ -218,6 +218,8 @@ def _build_detail_context(
 
     is_assigned_to_me = ticket.assignee_id == user.id
     can_edit_work = (not ticket.is_closed) and is_assigned_to_me
+    # Dados do chamado e Bdesk: responsável atribuído ou Admin (mesma regra do serviço).
+    can_edit_data = (not ticket.is_closed) and (is_assigned_to_me or user.is_admin)
     can_transfer_or_close = (
         (not ticket.is_closed)
         and (ticket.assignee_id is not None)
@@ -257,8 +259,8 @@ def _build_detail_context(
         "is_assigned_to_me": is_assigned_to_me,
         "can_edit_work": can_edit_work,
         "can_transfer_or_close": can_transfer_or_close,
-        "can_edit_bdesk": not ticket.is_closed,
-        "can_edit_details": not ticket.is_closed,
+        "can_edit_bdesk": can_edit_data,
+        "can_edit_details": can_edit_data,
         "can_delete": user.is_admin,
         "transfer_departments": transfer_departments,
         "closure_classifications": closure_classifications,

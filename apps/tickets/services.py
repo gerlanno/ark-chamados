@@ -253,13 +253,22 @@ def change_ticket_status(*, ticket: Ticket, actor: User, new_status: str) -> Tic
 
 
 @transaction.atomic
+def _ensure_can_edit_data(ticket: Ticket, actor: User, what: str) -> None:
+    """Dados e Bdesk só mudam pelo responsável atribuído ou por um Administrador."""
+    if ticket.assignee_id != actor.id and not actor.is_admin:
+        raise TicketPermissionError(
+            f"Atribua o chamado a você antes de alterar {what}."
+        )
+
+
 def update_bdesk_ticket(*, ticket: Ticket, actor: User, bdesk_ticket: str) -> tuple[Ticket, bool]:
-    """Atualiza o Ticket Bdesk enquanto o chamado não estiver encerrado."""
+    """Atualiza o Ticket Bdesk (responsável atribuído ou Admin) enquanto o chamado não estiver encerrado."""
     ticket = Ticket.objects.get(pk=ticket.pk)
     if ticket.is_deleted:
         raise TicketRuleError("Este chamado foi excluído.")
     if ticket.is_closed:
         raise TicketRuleError("Chamado encerrado: o Ticket Bdesk não pode mais ser editado.")
+    _ensure_can_edit_data(ticket, actor, "o Ticket Bdesk")
 
     old_bdesk = (ticket.bdesk_ticket or "").strip()
     new_bdesk = (bdesk_ticket or "").strip()
@@ -308,6 +317,7 @@ def update_ticket_details(
         raise TicketRuleError("Este chamado foi excluído.")
     if ticket.is_closed:
         raise TicketRuleError("Chamado encerrado: os dados do chamado não podem mais ser editados.")
+    _ensure_can_edit_data(ticket, actor, "os dados do chamado")
 
     new_values = {
         "client_code": (client_code or "").strip(),

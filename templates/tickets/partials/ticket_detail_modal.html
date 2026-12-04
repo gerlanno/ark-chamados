@@ -97,6 +97,8 @@
               </svg>
               <span>{% if edit_details_open %}Fechar edição{% else %}Editar dados{% endif %}</span>
             </button>
+            {% elif not ticket.is_closed %}
+            <span id="editDetailsLockedHint" class="text-[11px] text-slate-500">Atribua o chamado a você para editar os dados e o Bdesk.</span>
             {% endif %}
           </div>
 

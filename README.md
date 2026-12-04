@@ -10,6 +10,7 @@ Sistema interno de gestão de chamados e auditoria construído com **Django 5 + 
 - **Regras rígidas de atendimento e auditoria imutável**:
   - Atribuição não altera o status automaticamente e exige confirmação.
   - Apenas o responsável atribuído altera o status ou inclui anotações (com até 4 imagens via seleção, arrastar/soltar ou `Ctrl+V`).
+  - Dados do chamado (cliente, designador, e-mail, contato, classificação, hora do contato) e Ticket Bdesk só são alterados pelo responsável atribuído ou por um Administrador.
   - Apenas o responsável atribuído ou um Administrador pode **transferir** (desassociando o responsável atual) ou **encerrar** o chamado (exigindo Data de normalização e Classificação de encerramento vinculada ao departamento).
   - Chamados encerrados ficam bloqueados permanentemente contra qualquer alteração.
   - Nenhum chamado, anotação ou evento de auditoria pode ser excluído.

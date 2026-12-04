@@ -469,6 +469,7 @@ class SeedAndTicketWorkflowTests(TestCase):
         self.assertContains(bdesk_resp, "Ticket Bdesk salvo com sucesso.")
 
         other_ticket = self._create_sample_ticket(actor=self.user_b)
+        other_ticket = assign_ticket_to_user(ticket=other_ticket, actor=self.user_b)
         self.client.force_login(self.user_b)
         dup_bdesk_resp = self.client.post(
             reverse("tickets:ticket_bdesk", args=[other_ticket.id]),
@@ -596,18 +597,29 @@ class SeedAndTicketWorkflowTests(TestCase):
 
         allowed_open = get_allowed_opening_classifications(self.dept_n1)
         new_classification = allowed_open[-1] if allowed_open else "OUTROS"
+        payload = {
+            "client_code": "CLI-9999",
+            "designator": "DES-99999",
+            "contact_email": "novo.contato@alloha.com",
+            "contact_info": "Mariana - (11) 98888-7777",
+            "classification": new_classification,
+            "active_tab": "logs",
+        }
 
+        # Sem estar atribuído, a edição é recusada ao salvar e nada muda
+        refused = self.client.post(
+            reverse("tickets:ticket_edit_details", args=[ticket.id]), payload, HTTP_HX_REQUEST="true"
+        )
+        self.assertEqual(refused.status_code, 200)
+        self.assertContains(refused, "Atribua o chamado a você antes de alterar os dados do chamado.")
+        ticket.refresh_from_db()
+        self.assertNotEqual(ticket.client_code, "CLI-9999")
+        self.assertFalse(ticket.events.filter(event_type=TicketEvent.EventType.UPDATED).exists())
+
+        # Depois de se atribuir, a edição passa
+        assign_ticket_to_user(ticket=ticket, actor=self.user_b)
         edit_resp = self.client.post(
-            reverse("tickets:ticket_edit_details", args=[ticket.id]),
-            {
-                "client_code": "CLI-9999",
-                "designator": "DES-99999",
-                "contact_email": "novo.contato@alloha.com",
-                "contact_info": "Mariana - (11) 98888-7777",
-                "classification": new_classification,
-                "active_tab": "logs",
-            },
-            HTTP_HX_REQUEST="true",
+            reverse("tickets:ticket_edit_details", args=[ticket.id]), payload, HTTP_HX_REQUEST="true"
         )
         self.assertEqual(edit_resp.status_code, 200)
         ticket.refresh_from_db()
@@ -639,6 +651,43 @@ class SeedAndTicketWorkflowTests(TestCase):
                 contact_info="Bloqueado",
                 classification=new_classification,
             )
+
+    def test_bdesk_and_details_require_assignee_or_admin(self):
+        ticket = self._create_sample_ticket(actor=self.user_a, dept=self.dept_n1)
+        common = dict(
+            client_code="CLI-1234",
+            designator=ticket.designator,
+            contact_email=ticket.contact_email,
+            contact_info=ticket.contact_info,
+            classification=ticket.classification,
+        )
+
+        # Chamado sem responsável: usuário comum não altera Bdesk nem dados
+        with self.assertRaises(TicketPermissionError):
+            update_bdesk_ticket(ticket=ticket, actor=self.user_b, bdesk_ticket="BDK-1")
+        with self.assertRaises(TicketPermissionError):
+            update_ticket_details(ticket=ticket, actor=self.user_b, **common)
+
+        # Atribuído a outro: continua recusado para quem não é o responsável
+        ticket = assign_ticket_to_user(ticket=ticket, actor=self.user_a)
+        with self.assertRaises(TicketPermissionError):
+            update_bdesk_ticket(ticket=ticket, actor=self.user_b, bdesk_ticket="BDK-1")
+
+        # Tela: quem não é o responsável não vê o botão de edição e o Bdesk fica desabilitado
+        self.client.force_login(self.user_b)
+        detail = self.client.get(reverse("tickets:ticket_detail", args=[ticket.id]), HTTP_HX_REQUEST="true")
+        self.assertNotContains(detail, 'id="toggleEditDetailsBtn"')
+        self.assertContains(detail, 'id="editDetailsLockedHint"')
+
+        # Admin altera mesmo sem ser o responsável
+        ticket, changed = update_bdesk_ticket(ticket=ticket, actor=self.admin, bdesk_ticket="BDK-2")
+        self.assertTrue(changed)
+        ticket, changed = update_ticket_details(ticket=ticket, actor=self.admin, **common)
+        self.assertTrue(changed)
+
+        # O responsável altera normalmente
+        ticket, changed = update_bdesk_ticket(ticket=ticket, actor=self.user_a, bdesk_ticket="BDK-3")
+        self.assertTrue(changed)
 
     def test_soft_delete_ticket_admin_only(self):
         ticket = self._create_sample_ticket(actor=self.user_a, dept=self.dept_n1)
@@ -925,7 +974,7 @@ class ContingencyProtocolAndContactAtTests(TestCase):
         self.assertLessEqual(ticket.contact_at, timezone.now())
 
     def test_editing_contact_at_is_audited_and_cannot_pass_registration(self):
-        ticket = self._create()
+        ticket = assign_ticket_to_user(ticket=self._create(), actor=self.other)
         common = dict(
             ticket=ticket,
             actor=self.other,
