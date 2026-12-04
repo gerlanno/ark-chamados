@@ -1,8 +1,8 @@
-<div id="detailModal" class="fixed inset-0 z-40 flex items-center justify-center modal-backdrop p-4 overflow-y-auto">
+<div id="detailModal" class="fixed inset-0 z-40 flex items-center justify-center modal-backdrop p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="detailProtocol">
   <div class="w-full max-w-6xl max-h-[92vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-auto">
 
     <!-- Cabeçalho do Modal -->
-    <div class="flex items-center justify-between gap-4 border-b border-slate-200 px-6 py-4 bg-white shrink-0">
+    <div class="flex items-center justify-between gap-4 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4 bg-white shrink-0">
       <div class="flex flex-wrap items-center gap-3">
         <div class="rounded-xl border border-brand-100 bg-brand-50 px-3.5 py-2">
           <span class="block text-[10px] font-bold uppercase tracking-wider text-brand-700">Número do Protocolo</span>
@@ -45,10 +45,10 @@
     </div>
 
     <!-- Corpo Dividido -->
-    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden">
+    <div class="min-h-0 flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden custom-scroll">
 
       <!-- COLUNA ESQUERDA: DETALHES, EDIÇÃO, ANOTAÇÕES E AUDITORIA -->
-      <div class="flex-1 overflow-y-auto custom-scroll p-6 space-y-6">
+      <div class="lg:min-h-0 lg:flex-1 lg:overflow-y-auto custom-scroll p-4 sm:p-6 space-y-6">
         {% if just_created %}
         <div id="justCreatedBanner" role="status" class="rounded-2xl border-2 border-emerald-300 bg-emerald-50 px-5 py-4">
           <p class="text-sm font-bold text-emerald-800">Chamado registrado com sucesso. Informe o protocolo ao cliente:</p>
@@ -545,7 +545,7 @@
       </div>
 
       <!-- SIDEBAR LATERAL DIREITA: AÇÕES DO CHAMADO -->
-      <aside class="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50/70 p-5 overflow-y-auto custom-scroll space-y-4">
+      <aside class="w-full lg:w-80 xl:w-96 shrink-0 border-t lg:border-t-0 lg:border-l border-slate-200 bg-slate-50/70 p-4 sm:p-5 lg:overflow-y-auto custom-scroll space-y-4">
         <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
           Ações do Atendimento
         </div>

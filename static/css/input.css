@@ -1,3 +1,116 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Componentes do redesign Navy (docs/superpowers/specs/2026-12-03-redesign-navy-design.md).
+   Ficam aqui (e não em ark.css) para usar os tokens do tailwind.config.js via @apply. */
+@layer components {
+  .ark-label {
+    @apply mb-1 block text-[13px] font-medium text-slate-700;
+  }
+
+  .ark-section-title {
+    @apply mb-1 text-sm font-semibold text-navy-900;
+  }
+
+  .ark-input {
+    @apply rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder-slate-400 shadow-2xs transition-colors;
+    @apply hover:border-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/25;
+  }
+
+  .ark-btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition-colors;
+    @apply hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2;
+  }
+
+  .ark-btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-2xs transition-colors;
+    @apply hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1;
+  }
+
+  .ark-btn-ghost {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition-colors;
+    @apply hover:bg-slate-100 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500;
+  }
+
+  /* KPIs compactos que funcionam como abas de status */
+  .ark-kpi {
+    @apply flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-left shadow-2xs transition-colors;
+    @apply hover:border-brand-300 hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500;
+  }
+  .ark-kpi[aria-pressed="true"] {
+    @apply border-brand-500 bg-brand-50 ring-1 ring-brand-500;
+  }
+  .ark-kpi-dot {
+    @apply h-2 w-2 shrink-0 rounded-full;
+  }
+  .ark-kpi-label {
+    @apply flex-1 truncate text-sm font-medium text-slate-600;
+  }
+  .ark-kpi-value {
+    @apply font-mono text-xl font-semibold leading-none tabular-nums;
+  }
+
+  /* Prioridade */
+  .ark-prio {
+    @apply inline-flex items-center gap-1.5 text-xs font-semibold;
+  }
+  .ark-prio::before {
+    content: "";
+    @apply h-2 w-2 rounded-full;
+  }
+  .ark-prio-pill-high {
+    @apply text-rose-700;
+  }
+  .ark-prio-pill-high::before {
+    @apply bg-rose-500;
+  }
+  .ark-prio-pill-mid {
+    @apply text-amber-800;
+  }
+  .ark-prio-pill-mid::before {
+    @apply bg-amber-500;
+  }
+  .ark-prio-pill-low {
+    @apply text-slate-600;
+  }
+  .ark-prio-pill-low::before {
+    @apply bg-slate-400;
+  }
+
+  /* Seletor segmentado (prioridade no novo chamado) */
+  .ark-segmented {
+    @apply inline-flex w-full rounded-lg border border-slate-300 bg-slate-50 p-1 sm:w-auto;
+  }
+  .ark-segment {
+    @apply flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-md px-4 py-1.5 text-sm font-medium text-slate-600 transition-colors sm:flex-none;
+    @apply hover:text-slate-900;
+  }
+  .ark-segment:has(input:checked) {
+    @apply bg-white text-slate-900 shadow-sm ring-1 ring-slate-300;
+  }
+  .ark-segment:has(input:focus-visible) {
+    @apply ring-2 ring-brand-500;
+  }
+  .ark-segment-dot {
+    @apply h-2 w-2 rounded-full;
+  }
+  .ark-segment-high .ark-segment-dot {
+    @apply bg-rose-500;
+  }
+  .ark-segment-mid .ark-segment-dot {
+    @apply bg-amber-500;
+  }
+  .ark-segment-low .ark-segment-dot {
+    @apply bg-slate-400;
+  }
+
+  /* Itens da sidebar */
+  .ark-sb-item {
+    @apply flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm font-medium text-navy-200/80 transition-colors;
+    @apply hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60;
+  }
+  .ark-sb-item[aria-current="page"] {
+    @apply bg-white/10 text-white;
+  }
+}
