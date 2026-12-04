@@ -15,6 +15,7 @@ urlpatterns = [
     path("tickets/export/csv/", views.export_csv_view, name="export_csv"),
     path("tickets/<int:ticket_id>/", views.ticket_detail_view, name="ticket_detail"),
     path("tickets/<int:ticket_id>/assign/", views.ticket_assign_view, name="ticket_assign"),
+    path("tickets/<int:ticket_id>/unassign/", views.ticket_unassign_view, name="ticket_unassign"),
     path("tickets/<int:ticket_id>/status/", views.ticket_status_view, name="ticket_status"),
     path("tickets/<int:ticket_id>/bdesk/", views.ticket_bdesk_view, name="ticket_bdesk"),
     path("tickets/<int:ticket_id>/edit-details/", views.ticket_edit_details_view, name="ticket_edit_details"),

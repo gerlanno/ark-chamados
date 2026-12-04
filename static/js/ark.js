@@ -819,6 +819,21 @@
           return;
         }
 
+        if (form.id === 'unassignForm') {
+          e.preventDefault();
+          e.stopPropagation();
+          const protocol = form.dataset.protocol || '';
+          const status = form.dataset.status || '';
+          openConfirmModal({
+            title: 'Confirmar desatribuir',
+            message: `Deseja sair do chamado ${protocol}? Ele volta para "Não atribuído" e o status atual (${status}) será mantido.`,
+            onConfirm: () => {
+              htmx.trigger(form, 'confirmedSubmit');
+            },
+          });
+          return;
+        }
+
         if (form.id === 'transferDeptForm') {
           e.preventDefault();
           e.stopPropagation();

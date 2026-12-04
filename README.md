@@ -12,6 +12,7 @@ Sistema interno de gestão de chamados e auditoria construído com **Django 5 + 
 - **Integração Zabbix**: o alerta de problema abre chamado no SUPORTE GRC e a recuperação anota a normalização. O selo mostra o estado: bolinha vermelha com seta para baixo (queda) ou verde com seta para cima (normalizado no monitoramento). Guia em [`docs/zabbix/README.md`](docs/zabbix/README.md).
 - **Regras rígidas de atendimento e auditoria imutável**:
   - Atribuição não altera o status automaticamente e exige confirmação.
+  - O responsável pode se desatribuir (o chamado volta para "Não atribuído", o status é mantido e a ação fica na auditoria); só ele pode fazer isso, nem o Admin desatribui outra pessoa.
   - Apenas o responsável atribuído altera o status ou inclui anotações (com até 4 imagens via seleção, arrastar/soltar ou `Ctrl+V`).
   - Dados do chamado (cliente, designador, e-mail, contato, classificação, hora do contato) e Ticket Bdesk só são alterados pelo responsável atribuído ou por um Administrador.
   - Apenas o responsável atribuído ou um Administrador pode **transferir** (desassociando o responsável atual) ou **encerrar** o chamado (exigindo Data de normalização e Classificação de encerramento vinculada ao departamento).

@@ -219,6 +219,39 @@ def assign_ticket_to_user(*, ticket: Ticket, actor: User) -> Ticket:
 
 
 @transaction.atomic
+def unassign_ticket(*, ticket: Ticket, actor: User) -> Ticket:
+    """O responsável se desatribui do chamado; o status fica como está e tudo vai para a auditoria."""
+    ticket = Ticket.objects.select_related("assignee").get(pk=ticket.pk)
+    if ticket.is_deleted:
+        raise TicketRuleError("Este chamado foi excluído.")
+    if ticket.is_closed:
+        raise TicketRuleError("Chamado encerrado — atribuição bloqueada.")
+    if ticket.assignee_id is None:
+        raise TicketRuleError("Este chamado não está atribuído a ninguém.")
+    if ticket.assignee_id != actor.id:
+        raise TicketPermissionError("Só o responsável atribuído pode se desatribuir do chamado.")
+
+    ticket.assignee = None
+    ticket.save(update_fields=["assignee", "updated_at"])
+
+    TicketEvent.objects.create(
+        ticket=ticket,
+        event_type=TicketEvent.EventType.ASSIGNMENT,
+        actor=actor,
+        actor_name=actor.name,
+        message=f"{actor.name} se desatribuiu do chamado (agora: Não atribuído).",
+        metadata={
+            "from_user_id": actor.id,
+            "from_user_name": actor.name,
+            "to_user_id": None,
+            "to_user_name": "Não atribuído",
+            "unassigned": True,
+        },
+    )
+    return ticket
+
+
+@transaction.atomic
 def change_ticket_status(*, ticket: Ticket, actor: User, new_status: str) -> Ticket:
     """Altera o status apenas se o chamado não estiver encerrado e pertencer ao ator."""
     ticket = Ticket.objects.select_related("solver_department").get(pk=ticket.pk)

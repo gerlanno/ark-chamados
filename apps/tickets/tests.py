@@ -44,6 +44,7 @@ from .services import (
     get_allowed_statuses_for_department,
     soft_delete_ticket,
     transfer_ticket_department,
+    unassign_ticket,
     update_bdesk_ticket,
     update_ticket_details,
 )
@@ -2097,6 +2098,96 @@ class OverviewFilterTests(TestCase):
         )
         self.assertEqual(data["timeline"]["unit"], "week")
         self.assertEqual(data["timeline"]["opened_total"], 2)
+
+
+class UnassignTicketTests(TestCase):
+    """O responsável pode se desatribuir; o botão alterna e tudo vai para a auditoria."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(email="adm.desatrib@ark.com", name="Admin Desatrib", password="admin123")
+        self.user_a = User.objects.create_user(email="a.desatrib@ark.com", name="Ana Desatrib", password="user123")
+        self.user_b = User.objects.create_user(email="b.desatrib@ark.com", name="Bruno Desatrib", password="user123")
+        dept = Department.objects.get(name="SUPORTE N1")
+        self.ticket = create_ticket(
+            actor=self.user_a,
+            client_code="CLI-1",
+            designator="DES-1",
+            bdesk_ticket="",
+            contact_email="c@cliente.com",
+            contact_info="Contato",
+            solver_department=dept,
+            classification=get_allowed_opening_classifications(dept)[0],
+            priority=Ticket.Priority.MEDIUM,
+            subject="Desatribuir",
+            description="Teste.",
+        )
+
+    def test_assignee_unassigns_and_it_is_logged(self):
+        ticket = assign_ticket_to_user(ticket=self.ticket, actor=self.user_a)
+        ticket = change_ticket_status(ticket=ticket, actor=self.user_a, new_status=Ticket.Status.IN_PROGRESS)
+        ticket = unassign_ticket(ticket=ticket, actor=self.user_a)
+        self.assertIsNone(ticket.assignee_id)
+        self.assertEqual(ticket.status, Ticket.Status.IN_PROGRESS)
+        event = ticket.events.filter(event_type=TicketEvent.EventType.ASSIGNMENT).order_by("-id").first()
+        self.assertEqual(event.message, "Ana Desatrib se desatribuiu do chamado (agora: Não atribuído).")
+        self.assertEqual(event.actor, self.user_a)
+        self.assertTrue(event.metadata["unassigned"])
+        self.assertEqual(event.metadata["from_user_id"], self.user_a.id)
+        self.assertIsNone(event.metadata["to_user_id"])
+
+        # Depois de sair, pode se atribuir de novo (e isso também fica no log)
+        ticket = assign_ticket_to_user(ticket=ticket, actor=self.user_a)
+        self.assertEqual(ticket.assignee_id, self.user_a.id)
+        self.assertEqual(ticket.events.filter(event_type=TicketEvent.EventType.ASSIGNMENT).count(), 3)
+
+    def test_only_the_assignee_can_unassign(self):
+        with self.assertRaises(TicketRuleError):
+            unassign_ticket(ticket=self.ticket, actor=self.user_a)  # ninguém atribuído
+        ticket = assign_ticket_to_user(ticket=self.ticket, actor=self.user_a)
+        for other in (self.user_b, self.admin):
+            with self.assertRaises(TicketPermissionError):
+                unassign_ticket(ticket=ticket, actor=other)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.assignee_id, self.user_a.id)
+
+    def test_closed_ticket_cannot_be_unassigned(self):
+        ticket = assign_ticket_to_user(ticket=self.ticket, actor=self.user_a)
+        closure = ClosureClassification.objects.filter(department=ticket.solver_department).first()
+        ticket = close_ticket(
+            ticket=ticket, actor=self.user_a, normalization_at=timezone.now(), closure_classification=closure
+        )
+        with self.assertRaises(TicketRuleError):
+            unassign_ticket(ticket=ticket, actor=self.user_a)
+
+    def test_button_toggles_and_endpoint_works(self):
+        url = reverse("tickets:ticket_detail", args=[self.ticket.id])
+        self.client.force_login(self.user_a)
+        html = self.client.get(url, HTTP_HX_REQUEST="true").content.decode()
+        self.assertIn('id="assignToMeForm"', html)
+        self.assertNotIn('id="unassignForm"', html)
+        self.assertIn("Atribuir a mim", html)
+
+        self.client.post(reverse("tickets:ticket_assign", args=[self.ticket.id]), {"active_tab": "notes"}, HTTP_HX_REQUEST="true")
+        html = self.client.get(url, HTTP_HX_REQUEST="true").content.decode()
+        self.assertIn('id="unassignForm"', html)
+        self.assertNotIn('id="assignToMeForm"', html)
+        self.assertIn("Desatribuir", html)
+
+        # Outro usuário continua vendo "Assumir chamado", não "Desatribuir"
+        self.client.force_login(self.user_b)
+        html = self.client.get(url, HTTP_HX_REQUEST="true").content.decode()
+        self.assertIn('id="assignToMeForm"', html)
+        self.assertNotIn('id="unassignForm"', html)
+        resp = self.client.post(reverse("tickets:ticket_unassign", args=[self.ticket.id]), {"active_tab": "notes"}, HTTP_HX_REQUEST="true")
+        self.assertContains(resp, "Só o responsável atribuído pode se desatribuir do chamado.")
+
+        self.client.force_login(self.user_a)
+        resp = self.client.post(reverse("tickets:ticket_unassign", args=[self.ticket.id]), {"active_tab": "logs"}, HTTP_HX_REQUEST="true")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'id="assignToMeForm"')
+        self.assertContains(resp, "se desatribuiu do chamado")
+        self.ticket.refresh_from_db()
+        self.assertIsNone(self.ticket.assignee_id)
 
 
 class DepartmentOrderingTests(TestCase):

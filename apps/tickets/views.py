@@ -43,6 +43,7 @@ from .services import (
     get_allowed_statuses_for_department,
     soft_delete_ticket,
     transfer_ticket_department,
+    unassign_ticket,
     update_bdesk_ticket,
     update_ticket_details,
 )
@@ -450,6 +451,29 @@ def ticket_assign_view(request, ticket_id: int):
     active_tab = request.POST.get("active_tab", "notes")
     try:
         ticket = assign_ticket_to_user(ticket=ticket, actor=request.user)
+    except TicketRuleError as exc:
+        return _render_detail_response(
+            request,
+            ticket,
+            trigger_refresh=False,
+            active_tab=active_tab,
+            action_error=str(exc),
+        )
+    return _render_detail_response(
+        request,
+        ticket,
+        trigger_refresh=True,
+        active_tab=active_tab,
+    )
+
+
+@require_POST
+@login_required
+def ticket_unassign_view(request, ticket_id: int):
+    ticket = _get_active_ticket_or_404(ticket_id)
+    active_tab = request.POST.get("active_tab", "notes")
+    try:
+        ticket = unassign_ticket(ticket=ticket, actor=request.user)
     except TicketRuleError as exc:
         return _render_detail_response(
             request,
