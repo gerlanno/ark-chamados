@@ -1,0 +1,24 @@
+{% comment %}
+Selo dos chamados abertos pelo Zabbix. Uso: {% include "tickets/partials/zabbix_badge.html" with ticket=t %}
+- Vermelho com seta para baixo: aberto pela queda, ainda sem resolução do monitoramento.
+- Verde com seta para cima: o Zabbix informou a normalização (o status do chamado não muda).
+{% endcomment %}
+{% if ticket.source == 'zabbix' %}
+{% if ticket.monitoring_resolved_at %}
+<span
+  data-source-badge="zabbix"
+  data-zabbix-state="resolved"
+  class="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-px text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200"
+  title="Normalizado no Zabbix em {{ ticket.monitoring_resolved_at|date:'d/m/Y H:i' }}. Confira e encerre o chamado."
+  aria-label="Zabbix: normalizado em {{ ticket.monitoring_resolved_at|date:'d/m/Y H:i' }}"
+><svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0l-6 6m6-6l6 6" /></svg>Zabbix</span>
+{% else %}
+<span
+  data-source-badge="zabbix"
+  data-zabbix-state="problem"
+  class="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-px text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200"
+  title="Aberto automaticamente pelo Zabbix (queda em {{ ticket.contact_at|date:'d/m/Y H:i' }}). Ainda sem normalização no monitoramento."
+  aria-label="Zabbix: queda em {{ ticket.contact_at|date:'d/m/Y H:i' }}, sem normalização"
+><svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m0 0l-6-6m6 6l6-6" /></svg>Zabbix</span>
+{% endif %}
+{% endif %}

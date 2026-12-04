@@ -46,7 +46,7 @@
               {% if t.bdesk_ticket %}
               <span class="rounded bg-purple-50 px-1.5 py-px font-mono text-[11px] font-semibold text-purple-700 ring-1 ring-inset ring-purple-200" title="Ticket Bdesk">{{ t.bdesk_ticket }}</span>
               {% endif %}
-              {% if t.source == 'zabbix' %}<span data-source-badge="zabbix" class="rounded bg-orange-50 px-1.5 py-px text-[11px] font-semibold text-orange-700 ring-1 ring-inset ring-orange-200" title="Aberto automaticamente pelo Zabbix">Zabbix</span>{% endif %}
+              {% include "tickets/partials/zabbix_badge.html" with ticket=t %}
             </div>
             <div class="mt-0.5 whitespace-nowrap text-xs text-slate-500" title="{% if t.created_at|date:'d/m/Y H:i' != t.contact_at|date:'d/m/Y H:i' %}Registrado no sistema em {{ t.created_at|date:'d/m/Y H:i' }}{% else %}Data/hora do contato do cliente{% endif %}">
               Contato {{ t.contact_at|date:"d/m/Y H:i" }}{% if t.created_at|date:"d/m/Y H:i" != t.contact_at|date:"d/m/Y H:i" %}<span class="hidden 2xl:inline"> (reg. {{ t.created_at|date:"H:i" }})</span>{% endif %}

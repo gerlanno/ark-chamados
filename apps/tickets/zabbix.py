@@ -216,6 +216,9 @@ def _handle_recovery(data: dict) -> ZabbixResult:
             text=f"Problema resolvido pelo monitoramento em {_format_dt(resolved_at)}.",
             metadata={"zabbix_recovery": True, "event_id": event_id},
         )
+        # Selo verde "normalizado" na fila e no detalhe; o status do chamado não muda.
+        ticket.monitoring_resolved_at = resolved_at
+        ticket.save(update_fields=["monitoring_resolved_at"])
     return ZabbixResult(RESULT_NOTE_ADDED, ticket)
 
 

@@ -257,6 +257,8 @@ class Ticket(models.Model):
     )
     # ID do evento no sistema de origem (eventid do Zabbix). Vazio em chamados manuais.
     external_event_id = models.CharField("ID do evento externo", max_length=64, blank=True, default="")
+    # Hora em que o monitoramento (Zabbix) informou a normalização do evento. Não encerra o chamado.
+    monitoring_resolved_at = models.DateTimeField("Normalizado no monitoramento em", null=True, blank=True)
 
     class Meta:
         verbose_name = "Chamado"

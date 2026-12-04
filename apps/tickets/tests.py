@@ -1307,6 +1307,42 @@ class ZabbixIntegrationTests(TestCase):
         self.assertTrue(note.metadata["system"])
         self.assertEqual(note.metadata["event_id"], "9001")
 
+    def test_recovery_sets_monitoring_resolved_at_without_changing_status(self):
+        created = handle_zabbix_event(self._payload())
+        self.assertIsNone(created.ticket.monitoring_resolved_at)
+        r = handle_zabbix_event(self._recovery_payload())
+        r.ticket.refresh_from_db()
+        local = timezone.localtime(r.ticket.monitoring_resolved_at)
+        self.assertEqual(local.strftime("%d/%m/%Y %H:%M:%S"), "03/12/2026 08:02:10")
+        self.assertEqual(r.ticket.status, created.ticket.status)
+        self.assertFalse(r.ticket.is_closed)
+
+        # Reenvio da recuperação (outro horário) não altera a hora já gravada
+        handle_zabbix_event(self._recovery_payload(event_recovery_time="09:30:00"))
+        r.ticket.refresh_from_db()
+        self.assertEqual(timezone.localtime(r.ticket.monitoring_resolved_at), local)
+
+    def test_migration_backfills_monitoring_resolved_at_from_note(self):
+        import importlib
+
+        from django.apps import apps as django_apps
+
+        created = handle_zabbix_event(self._payload())
+        handle_zabbix_event(self._recovery_payload())
+        Ticket.objects.filter(pk=created.ticket.pk).update(monitoring_resolved_at=None)
+        manual = self._create()
+
+        migration = importlib.import_module("apps.tickets.migrations.0007_ticket_monitoring_resolved_at")
+        migration.backfill_monitoring_resolved_at(django_apps, None)
+
+        created.ticket.refresh_from_db()
+        manual.refresh_from_db()
+        self.assertEqual(
+            timezone.localtime(created.ticket.monitoring_resolved_at).strftime("%d/%m/%Y %H:%M:%S"),
+            "03/12/2026 08:02:10",
+        )
+        self.assertIsNone(manual.monitoring_resolved_at)
+
     def test_recovery_on_closed_ticket_still_adds_note(self):
         created = handle_zabbix_event(self._payload())
         Ticket.objects.filter(pk=created.ticket.pk).update(is_closed=True, status=Ticket.Status.DONE)
@@ -1546,6 +1582,26 @@ class ZabbixWebhookViewTests(TestCase):
         self.assertContains(resp, 'data-source-badge="zabbix"')
         resp = self.client.get(reverse("tickets:ticket_detail", args=[manual.pk]))
         self.assertNotContains(resp, 'data-source-badge="zabbix"')
+
+    def test_zabbix_badge_turns_green_after_recovery(self):
+        zabbix_id = self._post().json()["ticket_id"]
+        admin = User.objects.create_superuser(email="adm@ark.com", name="Admin", password="admin123")
+        self.client.force_login(admin)
+
+        # Queda: selo vermelho com seta para baixo
+        resp = self.client.get(reverse("tickets:ticket_list"))
+        self.assertContains(resp, 'data-zabbix-state="problem"', count=1)
+        self.assertContains(resp, "Ainda sem normalização no monitoramento")
+        self.assertNotContains(resp, 'data-zabbix-state="resolved"')
+
+        # Recuperação: selo verde com seta para cima e hora no tooltip, na fila e no detalhe
+        self._post(self._payload(event_value="0", event_recovery_date="2026.12.03", event_recovery_time="08:02:10"))
+        resp = self.client.get(reverse("tickets:ticket_list"))
+        self.assertContains(resp, 'data-zabbix-state="resolved"', count=1)
+        self.assertContains(resp, "Normalizado no Zabbix em 03/12/2026 08:02")
+        self.assertNotContains(resp, 'data-zabbix-state="problem"')
+        resp = self.client.get(reverse("tickets:ticket_detail", args=[zabbix_id]))
+        self.assertContains(resp, 'data-zabbix-state="resolved"')
 
     def test_created_ticket_shows_in_queue_for_logged_user(self):
         protocol = self._post().json()["protocol"]
