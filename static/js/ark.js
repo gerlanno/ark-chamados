@@ -131,12 +131,38 @@
   /* ---------- Filtro de seleção múltipla (.ark-multi) ---------- */
   // Genérico: funciona na fila e em qualquer modal que inclua multi_select_filter.html.
 
+  // Opções que são atalhos sobrepostos a outras (grupos de status, "Atribuídos a mim").
+  // "Todos" não marca essas: senão desmarcar um status não excluiria nada, porque o
+  // grupo continuaria trazendo os chamados dele.
+  function isOverlapOption(cb) {
+    return cb.value.startsWith('__GROUP_') || cb.value === '__ME__';
+  }
+
+  function optionLabel(cb) {
+    const label = cb.closest('label');
+    return label ? label.textContent.trim() : cb.value;
+  }
+
   function updateMultiLabel(root) {
     if (!root) return;
     const labelEl = root.querySelector('.ark-multi-label');
     if (!labelEl) return;
     const checked = root.querySelectorAll('input[type="checkbox"]:checked');
     let text = root.dataset.labelAll || '';
+    // Marcou "Todos" e tirou alguns: mostra "Todos exceto ..." (todos = sem filtro).
+    const all = Array.from(root.querySelectorAll('input[type="checkbox"]'));
+    const concrete = all.filter((cb) => !isOverlapOption(cb));
+    const overlapChecked = all.some((cb) => cb.checked && isOverlapOption(cb));
+    const missing = concrete.filter((cb) => !cb.checked);
+    if (!overlapChecked && concrete.length > 2 && checked.length > 1 && missing.length <= 2) {
+      text = missing.length === 0
+        ? text
+        : `Todos exceto ${missing.map(optionLabel).join(', ')}`;
+      labelEl.textContent = text;
+      labelEl.title = text;
+      return;
+    }
+    labelEl.title = '';
     if (checked.length === 1) {
       const optLabel = checked[0].closest('label');
       text = optLabel ? optLabel.textContent.trim() : checked[0].value;
@@ -271,6 +297,26 @@
         if (!panel) return;
         if (panel.classList.contains('hidden')) openMultiPanel(root);
         else closeMultiPanel(root);
+        return;
+      }
+
+      const allBtn = e.target.closest('.ark-multi-all');
+      if (allBtn) {
+        const root = allBtn.closest('.ark-multi');
+        if (!root) return;
+        const search = root.querySelector('.ark-multi-search');
+        const searching = !!(search && search.value.trim());
+        let changed = false;
+        root.querySelectorAll('.ark-multi-option').forEach((opt) => {
+          const cb = opt.querySelector('input[type="checkbox"]');
+          if (!cb) return;
+          let want;
+          if (isOverlapOption(cb)) want = searching ? cb.checked : false; // atalhos saem
+          else want = opt.classList.contains('hidden') ? cb.checked : true; // só os da busca
+          if (cb.checked !== want) { cb.checked = want; changed = true; }
+        });
+        updateMultiLabel(root);
+        if (changed) root.dispatchEvent(new Event('change', { bubbles: true }));
         return;
       }
 

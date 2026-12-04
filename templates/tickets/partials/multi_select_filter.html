@@ -2,7 +2,7 @@
 Filtro de seleção múltipla (checkboxes num painel suspenso).
 Parâmetros: field_id, name, label_all, options (lista de pares (valor, rótulo)), selected (lista de valores).
 Com oob=True no contexto, o componente é trocado via OOB pelo próprio id.
-O comportamento (abrir/fechar, busca, "Limpar", texto do botão) fica em static/js/ark.js.
+O comportamento (abrir/fechar, busca, "Todos", "Limpar", texto do botão) fica em static/js/ark.js.
 {% endcomment %}
 <div
   id="{{ field_id }}"
@@ -30,6 +30,13 @@ O comportamento (abrir/fechar, busca, "Limpar", texto do botão) fica em static/
         autocomplete="off"
         aria-label="Buscar opções"
       />
+      <button
+        type="button"
+        class="ark-multi-all shrink-0 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+        title="Marca todas as opções (as da busca, se houver) para depois desmarcar o que não quer"
+      >
+        Todos
+      </button>
       <button
         type="button"
         class="ark-multi-clear shrink-0 rounded-md border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"

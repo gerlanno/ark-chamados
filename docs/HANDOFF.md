@@ -31,6 +31,7 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 ### 3. Filtros de seleção múltipla (pedido do Darlan)
 
 - Fila: status, prioridade, departamento, classificação e responsável aceitam vários valores (componente `.ark-multi` em `static/js/ark.js`).
+- Botão **Todos** no painel: marca todas as opções (com busca, só as encontradas) para o operador desmarcar o que não quer; o rótulo mostra "Todos exceto X". Não marca os atalhos sobrepostos (grupos de status e "Atribuídos a mim"), senão desmarcar um status não excluiria nada.
 - Visão Geral: vários departamentos, filtro de status e de tempo em aberto (>45min, >2h, >4h, >8h, >24h, >72h).
 - Spec e plano: `docs/superpowers/specs/2026-12-03-zabbix-e-filtros-multiplos-design.md` e `docs/superpowers/plans/2026-12-03-zabbix-e-filtros-multiplos.md`.
 
