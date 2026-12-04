@@ -1,24 +1,26 @@
 {% comment %}
 Selo dos chamados abertos pelo Zabbix. Uso: {% include "tickets/partials/zabbix_badge.html" with ticket=t %}
-- Vermelho com seta para baixo: aberto pela queda, ainda sem resolução do monitoramento.
-- Verde com seta para cima: o Zabbix informou a normalização (o status do chamado não muda).
+- Bolinha vermelha com seta para baixo: aberto pela queda, ainda sem resolução do monitoramento.
+- Bolinha verde com seta para cima: o Zabbix informou a normalização (o status do chamado não muda).
+A bolinha e a seta são um SVG com tamanho e cores próprios, para não depender de classes
+novas no CSS (um tailwind.css antigo em cache não pode fazer o ícone sumir).
 {% endcomment %}
 {% if ticket.source == 'zabbix' %}
 {% if ticket.monitoring_resolved_at %}
 <span
   data-source-badge="zabbix"
   data-zabbix-state="resolved"
-  class="inline-flex items-center gap-0.5 rounded bg-emerald-50 px-1.5 py-px text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200"
+  class="inline-flex items-center gap-1 rounded-full bg-emerald-50 py-px pl-px pr-2 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200"
   title="Normalizado no Zabbix em {{ ticket.monitoring_resolved_at|date:'d/m/Y H:i' }}. Confira e encerre o chamado."
   aria-label="Zabbix: normalizado em {{ ticket.monitoring_resolved_at|date:'d/m/Y H:i' }}"
-><svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m0 0l-6 6m6-6l6 6" /></svg>Zabbix</span>
+><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="display:block;flex:none;width:16px;height:16px"><circle cx="8" cy="8" r="8" fill="#059669"/><path d="M8 12V4.5M4.75 7.5 8 4.25l3.25 3.25" fill="none" stroke="#fff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>Zabbix</span>
 {% else %}
 <span
   data-source-badge="zabbix"
   data-zabbix-state="problem"
-  class="inline-flex items-center gap-0.5 rounded bg-rose-50 px-1.5 py-px text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200"
+  class="inline-flex items-center gap-1 rounded-full bg-rose-50 py-px pl-px pr-2 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200"
   title="Aberto automaticamente pelo Zabbix (queda em {{ ticket.contact_at|date:'d/m/Y H:i' }}). Ainda sem normalização no monitoramento."
   aria-label="Zabbix: queda em {{ ticket.contact_at|date:'d/m/Y H:i' }}, sem normalização"
-><svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14m0 0l-6-6m6 6l6-6" /></svg>Zabbix</span>
+><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" style="display:block;flex:none;width:16px;height:16px"><circle cx="8" cy="8" r="8" fill="#e11d48"/><path d="M8 4v7.5M4.75 8.5 8 11.75l3.25-3.25" fill="none" stroke="#fff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>Zabbix</span>
 {% endif %}
 {% endif %}

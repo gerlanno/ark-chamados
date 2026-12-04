@@ -19,6 +19,7 @@ npm run build:css                                  # após mudar classes Tailwin
 ```
 
 - `static/css/tailwind.css` e `static/js/htmx.min.js` são **compilados e versionados** (o build Docker não tem Node). Mudou classe Tailwind → recompile e commite o css.
+- Em produção os estáticos têm hash no nome (`CompressedManifestStaticFilesStorage`); referencie sempre com `{% static %}`, nunca `/static/...` fixo, ou o `collectstatic` do build falha.
 - No Git Bash, variáveis de ambiente são com `export VAR=...` (sintaxe PowerShell não funciona lá).
 - O preview local está em `.claude/launch.json` (`ark-teste`, porta 8472, dados no scratchpad).
 

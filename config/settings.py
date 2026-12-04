@@ -127,11 +127,13 @@ STORAGES = {
     "default": {
         "BACKEND": "django.core.files.storage.FileSystemStorage",
     },
+    # Em produção os arquivos estáticos ganham hash no nome (tailwind.abc123.css): cada deploy
+    # muda o endereço do CSS/JS e o navegador não usa a versão antiga em cache.
     "staticfiles": {
         "BACKEND": (
             "django.contrib.staticfiles.storage.StaticFilesStorage"
             if (DEBUG or TESTING)
-            else "whitenoise.storage.CompressedStaticFilesStorage"
+            else "whitenoise.storage.CompressedManifestStaticFilesStorage"
         ),
     },
 }
