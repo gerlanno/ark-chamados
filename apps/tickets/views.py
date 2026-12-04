@@ -1,6 +1,7 @@
 import hmac
 import json
 import logging
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -310,6 +311,7 @@ def _render_detail_response(
 def dashboard_view(request):
     ctx = _build_list_context(request)
     ctx.update(_build_filter_options())
+    ctx["active_nav"] = "queue"
     return _no_store(render(request, "tickets/dashboard.html", ctx))
 
 
@@ -723,10 +725,35 @@ def attachment_serve_view(request, attachment_id: int):
     return response
 
 
+def _period_presets(date_from: str, date_to: str) -> list[dict]:
+    """Atalhos de período da Visão Geral (filtram pela data do contato)."""
+    today = timezone.localdate()
+    presets = [
+        ("Hoje", today, today),
+        ("7 dias", today - timedelta(days=6), today),
+        ("30 dias", today - timedelta(days=29), today),
+    ]
+    items = [
+        {
+            "label": label,
+            "date_from": start.isoformat(),
+            "date_to": end.isoformat(),
+            "active": date_from == start.isoformat() and date_to == end.isoformat(),
+        }
+        for label, start, end in presets
+    ]
+    items.append({"label": "Tudo", "date_from": "", "date_to": "", "active": not date_from and not date_to})
+    return items
+
+
 @require_GET
 @login_required
-def overview_modal_view(request):
-    """Visão Geral & SLA — acessível exclusivamente para Gestor e Administrador."""
+def overview_view(request):
+    """Visão Geral (painel de operação e SLA) — exclusiva para Gestor e Administrador.
+
+    Página própria com filtros na URL. Requisições HTMX (filtros e atualização automática)
+    recebem só o conteúdo do painel.
+    """
     if not request.user.can_view_overview:
         raise PermissionDenied("Apenas gestores e administradores podem acessar a Visão Geral.")
 
@@ -744,19 +771,17 @@ def overview_modal_view(request):
         date_from=date_from,
         date_to=date_to,
     )
-    return _no_store(
-        render(
-            request,
-            "tickets/partials/overview_modal.html",
-            {
-                "analytics": analytics,
-                "department_choices": _department_choices(Department.objects.filter(is_active=True)),
-                "status_choices": _status_choices(_status_options()),
-                "selected_dept_ids": dept_values,
-                "open_age_options": OPEN_AGE_OPTIONS,
-            },
-        )
-    )
+    ctx = {
+        "analytics": analytics,
+        "department_choices": _department_choices(Department.objects.filter(is_active=True)),
+        "status_choices": _status_choices(_status_options()),
+        "selected_dept_ids": dept_values,
+        "open_age_options": OPEN_AGE_OPTIONS,
+        "period_presets": _period_presets(date_from, date_to),
+        "active_nav": "overview",
+    }
+    template = "tickets/partials/overview_content.html" if request.headers.get("HX-Request") else "tickets/overview.html"
+    return _no_store(render(request, template, ctx))
 
 
 @require_GET

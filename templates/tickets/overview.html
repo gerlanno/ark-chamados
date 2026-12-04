@@ -1,0 +1,92 @@
+{% extends "tickets/app_shell.html" %}
+{% load static %}
+
+{% block title %}ARK Chamados — Visão Geral{% endblock %}
+
+{% block page_heading %}Visão Geral{% endblock %}
+
+{% block header_extra %}
+      <p class="hidden items-center gap-1.5 text-xs text-slate-500 md:flex" title="O painel é recarregado automaticamente">
+        <span class="ark-live-dot" aria-hidden="true"></span>
+        Atualiza sozinho a cada 60 s
+      </p>
+{% endblock %}
+
+{% block main %}
+      <!-- Filtros: escopo de todo o painel. Ficam na URL (link compartilhável, voltar do navegador). -->
+      <section class="relative z-20 rounded-xl border border-slate-200 bg-white p-3 shadow-xs sm:p-4" aria-label="Filtros da Visão Geral">
+        <form
+          id="overviewFilters"
+          hx-get="{% url 'tickets:overview' %}"
+          hx-target="#overviewContent"
+          hx-swap="innerHTML"
+          hx-trigger="change"
+          hx-push-url="true"
+          hx-sync="this:replace"
+          class="flex flex-wrap items-end gap-3"
+        >
+          <div>
+            <span class="ark-label">Período (contato)</span>
+            <div class="ark-seg" role="group" aria-label="Atalhos de período">
+              {% for p in period_presets %}
+              <button
+                type="button"
+                class="ark-seg-btn"
+                data-period-from="{{ p.date_from }}"
+                data-period-to="{{ p.date_to }}"
+                aria-pressed="{% if p.active %}true{% else %}false{% endif %}"
+              >{{ p.label }}</button>
+              {% endfor %}
+            </div>
+          </div>
+
+          <div class="flex items-end gap-2">
+            <div>
+              <label for="ovDateFrom" class="ark-label">De</label>
+              <input id="ovDateFrom" name="date_from" type="date" value="{{ analytics.date_from }}" class="ark-input w-[8.5rem] sm:w-40" />
+            </div>
+            <div>
+              <label for="ovDateTo" class="ark-label">Até</label>
+              <input id="ovDateTo" name="date_to" type="date" value="{{ analytics.date_to }}" class="ark-input w-[8.5rem] sm:w-40" />
+            </div>
+          </div>
+
+          <div class="min-w-[14rem] flex-[1_1_14rem]">
+            <span class="ark-label">Departamentos</span>
+            {% include "tickets/partials/multi_select_filter.html" with field_id="overviewDeptFilter" name="department" label_all="Todos os departamentos" options=department_choices selected=selected_dept_ids %}
+          </div>
+
+          <div class="min-w-[12rem] flex-[1_1_12rem]">
+            <span class="ark-label">Status</span>
+            {% include "tickets/partials/multi_select_filter.html" with field_id="overviewStatusFilter" name="status" label_all="Todos os status" options=status_choices selected=analytics.statuses %}
+          </div>
+
+          <div>
+            <label for="overviewOpenAge" class="ark-label">Tempo em aberto</label>
+            <select id="overviewOpenAge" name="open_age" class="ark-input w-36">
+              {% for key, label, secs in open_age_options %}
+              <option value="{{ key }}" {% if analytics.open_age == key %}selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <a href="{% url 'tickets:overview' %}" class="ml-auto rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900">Limpar</a>
+        </form>
+      </section>
+
+      <!-- Atualização automática: não roda com um filtro múltiplo aberto (o painel suspenso fecharia). -->
+      <div
+        hx-get="{% url 'tickets:overview' %}"
+        hx-include="#overviewFilters"
+        hx-target="#overviewContent"
+        hx-swap="innerHTML"
+        hx-trigger="every 60s [!document.querySelector('.ark-multi-panel:not(.hidden)')]"
+        hidden
+      ></div>
+
+      <div id="overviewContent" class="ark-viz">
+        {% include "tickets/partials/overview_content.html" %}
+      </div>
+
+      <div id="arkVizTip" class="ark-viz-tip" role="tooltip" hidden></div>
+{% endblock %}

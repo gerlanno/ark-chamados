@@ -7,7 +7,6 @@
     'detailModalContainer',
     'usersModalContainer',
     'exportModalContainer',
-    'overviewModalContainer',
     'passwordModalContainer',
   ];
   // Selects trocados via OOB a cada atualização: se um deles estiver em foco (lista aberta),
@@ -991,7 +990,6 @@
       }
 
       closeModalContainer('passwordModalContainer');
-      closeModalContainer('overviewModalContainer');
       closeModalContainer('exportModalContainer');
       closeModalContainer('usersModalContainer');
       closeModalContainer('newTicketModalContainer');
@@ -1226,6 +1224,63 @@
     });
   }
 
+  // ---- Visão Geral (página /visao-geral/) ----
+  // Dica dos gráficos: um único balão que segue o mouse ou o foco do teclado sobre
+  // qualquer elemento com data-tip. Texto entra via textContent (nomes vêm do banco).
+  function initOverview() {
+    const form = document.getElementById('overviewFilters');
+    if (!form) return;
+    const tip = document.getElementById('arkVizTip');
+
+    const showTip = (el, x, y) => {
+      if (!tip) return;
+      tip.textContent = el.getAttribute('data-tip') || '';
+      tip.hidden = false;
+      const rect = tip.getBoundingClientRect();
+      let left = x + 14;
+      let top = y + 14;
+      if (left + rect.width > window.innerWidth - 8) left = x - rect.width - 14;
+      if (top + rect.height > window.innerHeight - 8) top = y - rect.height - 14;
+      tip.style.left = `${Math.max(8, left)}px`;
+      tip.style.top = `${Math.max(8, top)}px`;
+    };
+    const hideTip = () => { if (tip) tip.hidden = true; };
+
+    document.addEventListener('pointermove', (e) => {
+      const el = e.target.closest && e.target.closest('#overviewContent [data-tip]');
+      if (el) showTip(el, e.clientX, e.clientY);
+      else hideTip();
+    });
+    document.addEventListener('focusin', (e) => {
+      const el = e.target.closest && e.target.closest('#overviewContent [data-tip]');
+      if (!el) return hideTip();
+      const r = el.getBoundingClientRect();
+      showTip(el, r.left + Math.min(r.width / 2, 160), r.top + r.height / 2);
+    });
+    document.addEventListener('scroll', hideTip, true);
+    document.body.addEventListener('htmx:beforeSwap', hideTip);
+
+    // Atalhos de período: preenchem as datas e disparam o filtro.
+    const fromInput = document.getElementById('ovDateFrom');
+    const toInput = document.getElementById('ovDateTo');
+    const syncPresets = () => {
+      form.querySelectorAll('[data-period-from]').forEach((btn) => {
+        const on = btn.getAttribute('data-period-from') === fromInput.value
+          && btn.getAttribute('data-period-to') === toInput.value;
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+    };
+    form.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-period-from]');
+      if (!btn) return;
+      fromInput.value = btn.getAttribute('data-period-from');
+      toInput.value = btn.getAttribute('data-period-to');
+      syncPresets();
+      htmx.trigger(form, 'change');
+    });
+    form.addEventListener('change', syncPresets);
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     initThemeToggle();
     initStaticModals();
@@ -1235,6 +1290,7 @@
     initSidebar();
     initFiltersPanel();
     initShortcuts();
+    initOverview();
   });
 
   window.arkUI = {

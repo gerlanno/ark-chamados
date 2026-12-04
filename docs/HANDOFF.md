@@ -1,6 +1,6 @@
 # Handoff — ARK Chamados (atualizado em 04/12/2026)
 
-Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy: commit `2ec7fa6` (04/12/2026). Suíte: 110 testes.
+Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy: commit `2ec7fa6` (04/12/2026). Suíte: 115 testes.
 
 ## O que foi entregue
 
@@ -41,7 +41,14 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 - Detalhe do chamado mais largo, painel de atendimento mais estreito; ordem: dados do chamado → assunto/descrição → abas; na aba Anotações, as registradas vêm antes do formulário.
 - Crítica do operador, decisões e screenshots antes/depois: `docs/superpowers/specs/2026-12-03-redesign-navy-design.md`.
 
-### 5. Regras e correções
+### 5. Visão Geral como página (`/visao-geral/`)
+
+- Saiu do modal: página própria no menu lateral, só para Gestor e Admin (`overview_view`; requisição HTMX recebe só `partials/overview_content.html`).
+- Painel: em aberto agora, sem responsável, alta prioridade, Zabbix em queda/normalizados, encerrados e SLA mediano; entradas × encerramentos no tempo (por hora/dia/semana conforme o período); idade dos abertos (atenção acima de 4 h, crítico acima de 24 h); departamentos por status; SLA dos encerrados; carga por responsável; principais classificações; tabelas detalhadas.
+- Cálculos em `apps/tickets/analytics.py` (`build_overview_analytics`); cores dos gráficos validadas para daltonismo nos modos claro e escuro (`static/css/ark.css`, seção Visão Geral).
+- Casca do app (menu lateral, cabeçalho, modais) virou `templates/tickets/app_shell.html`, usada pela fila e pela Visão Geral.
+
+### 6. Regras e correções
 
 - Modais não fecham ao clicar no fundo (perdia-se o chamado em digitação). Fecham por X, Cancelar ou Esc.
 - **Dados do chamado e Ticket Bdesk** só são alterados pelo responsável atribuído ou por um Admin (antes qualquer usuário alterava). Quem não é responsável vê o aviso "Atribua o chamado a você para editar os dados e o Bdesk."
@@ -60,6 +67,6 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 ## Como retomar
 
 1. Ler `CLAUDE.md` (regras e comandos) e este arquivo.
-2. `.\.venv\Scripts\python.exe manage.py test` deve passar (110 testes).
+2. `.\.venv\Scripts\python.exe manage.py test` deve passar (115 testes).
 3. Mudanças no Zabbix: sempre rodar o script sem `--apply` primeiro e conferir a simulação.
 4. Deploy com migração: o usuário faz backup do SQLite antes (`manage.py backup_sqlite`).

@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta
 from statistics import median
 
 from django.utils import timezone
@@ -17,6 +18,127 @@ OPEN_AGE_OPTIONS: list[tuple[str, str, int | None]] = [
     ("72h", "> 72 h", 72 * 3600),
 ]
 _OPEN_AGE_SECONDS = {key: secs for key, _label, secs in OPEN_AGE_OPTIONS}
+
+# Idade dos chamados ainda não encerrados (backlog), em faixas na ordem natural.
+AGING_BUCKETS: list[tuple[str, int | None]] = [
+    ("Até 45 min", 45 * 60),
+    ("45 min a 2 h", 2 * 3600),
+    ("2 h a 4 h", 4 * 3600),
+    ("4 h a 8 h", 8 * 3600),
+    ("8 h a 24 h", 24 * 3600),
+    ("24 h a 72 h", 72 * 3600),
+    ("Acima de 72 h", None),
+]
+# Faixas a partir das quais a idade do backlog é sinalizada como atenção/crítica.
+AGING_WARN_FROM = 3  # "4 h a 8 h"
+AGING_CRIT_FROM = 5  # "24 h a 72 h"
+
+TOP_ROWS = 8
+
+
+def _pct(part: int, whole: int) -> float:
+    return round(part * 100 / whole, 1) if whole else 0.0
+
+
+def _nice_max(value: int) -> int:
+    """Topo "redondo" do eixo, divisível em 4 faixas inteiras (4, 8, 12, 20, 40, 80, 120, 200...)."""
+    magnitude = 1
+    while True:
+        for factor in (1, 2, 3, 5):
+            step = factor * magnitude
+            if step * 4 >= value:
+                return step * 4
+        magnitude *= 10
+
+
+def _timeline(tickets: list, now: datetime, date_from, date_to) -> dict:
+    """Entradas (pela hora do contato) e encerramentos (pela hora de encerramento) no tempo.
+
+    Granularidade pelo intervalo: por hora até 2 dias, por dia até 45 dias, por semana acima.
+    """
+    tz = timezone.get_current_timezone()
+    local_now = timezone.localtime(now, tz)
+    contacts = [timezone.localtime(t.contact_at, tz) for t in tickets if t.contact_at]
+    if date_from:
+        start = datetime.combine(date_from, datetime.min.time(), tzinfo=tz)
+    elif contacts:
+        start = min(contacts)
+    else:
+        start = local_now
+    if date_to:
+        end = min(datetime.combine(date_to, datetime.max.time(), tzinfo=tz), local_now)
+    else:
+        end = local_now
+    if end < start:
+        end = start
+
+    span = end - start
+    if span <= timedelta(days=2):
+        step, unit = timedelta(hours=1), "hour"
+        first = start.replace(minute=0, second=0, microsecond=0)
+    elif span <= timedelta(days=45):
+        step, unit = timedelta(days=1), "day"
+        first = start.replace(hour=0, minute=0, second=0, microsecond=0)
+    else:
+        step, unit = timedelta(days=7), "week"
+        day0 = start.replace(hour=0, minute=0, second=0, microsecond=0)
+        first = day0 - timedelta(days=day0.weekday())
+
+    buckets = []
+    cursor = first
+    while cursor <= end:
+        buckets.append({"start": cursor, "opened": 0, "closed": 0})
+        cursor = cursor + step
+
+    def _index(dt):
+        if dt is None:
+            return None
+        local = timezone.localtime(dt, tz)
+        if local < first:
+            return None
+        idx = int((local - first) // step)
+        return idx if idx < len(buckets) else None
+
+    for t in tickets:
+        i = _index(t.contact_at)
+        if i is not None:
+            buckets[i]["opened"] += 1
+        if t.is_closed and t.closed_at:
+            j = _index(t.closed_at)
+            if j is not None:
+                buckets[j]["closed"] += 1
+
+    peak = max([max(b["opened"], b["closed"]) for b in buckets] or [0])
+    axis_max = _nice_max(peak)
+    for b in buckets:
+        start_dt = b["start"]
+        if unit == "hour":
+            b["label"] = start_dt.strftime("%Hh")
+            b["full_label"] = start_dt.strftime("%d/%m %Hh")
+        elif unit == "day":
+            b["label"] = start_dt.strftime("%d/%m")
+            b["full_label"] = start_dt.strftime("%d/%m/%Y")
+        else:
+            b["label"] = start_dt.strftime("%d/%m")
+            b["full_label"] = "Semana de " + start_dt.strftime("%d/%m/%Y")
+        b["opened_pct"] = _pct(b["opened"], axis_max)
+        b["closed_pct"] = _pct(b["closed"], axis_max)
+    # Rótulos do eixo X: no máximo ~12 visíveis para não colidirem.
+    every = max(1, -(-len(buckets) // 12))
+    for i, b in enumerate(buckets):
+        b["show_label"] = (i % every == 0) or (i == len(buckets) - 1)
+    unit_label = {"hour": "por hora", "day": "por dia", "week": "por semana"}[unit]
+    return {
+        "buckets": buckets,
+        "peak": peak,
+        "axis_max": axis_max,
+        # Linhas de grade de cima para baixo (valor e posição % a partir da base).
+        "ticks": [{"value": axis_max * k // 4, "pct": k * 25} for k in (4, 3, 2, 1, 0)],
+        "unit": unit,
+        "unit_label": unit_label,
+        "opened_total": sum(b["opened"] for b in buckets),
+        "closed_total": sum(b["closed"] for b in buckets),
+    }
 
 
 def build_overview_analytics(
@@ -79,8 +201,34 @@ def build_overview_analytics(
     dept_stats: dict[str, dict] = {}
     class_stats: dict[str, dict] = {}
 
+    backlog_total = 0
+    backlog_unassigned = 0
+    backlog_high = 0
+    zabbix_down = 0
+    zabbix_normalized = 0
+    aging_counts = [0] * len(AGING_BUCKETS)
+    workload: dict[str, int] = {}
+
     for t in tickets:
         kind = t.status_badge_kind
+        if not t.is_closed and kind != "canceled":
+            backlog_total += 1
+            if t.assignee_id is None:
+                backlog_unassigned += 1
+            else:
+                workload[t.assignee.name] = workload.get(t.assignee.name, 0) + 1
+            if t.priority == Ticket.Priority.HIGH:
+                backlog_high += 1
+            if t.source == Ticket.Source.ZABBIX:
+                if t.monitoring_resolved_at:
+                    zabbix_normalized += 1
+                else:
+                    zabbix_down += 1
+            age = t.open_duration_seconds
+            for idx, (_label, limit) in enumerate(AGING_BUCKETS):
+                if limit is None or age <= limit:
+                    aging_counts[idx] += 1
+                    break
         if kind == "done":
             done_count += 1
         elif kind == "canceled":
@@ -113,10 +261,13 @@ def build_overview_analytics(
                 "open": 0,
                 "in_progress": 0,
                 "done": 0,
+                "canceled": 0,
                 "closed_durations": [],
             },
         )
         d_entry["total"] += 1
+        if kind == "canceled":
+            d_entry["canceled"] += 1
         if kind == "done":
             d_entry["done"] += 1
         elif kind == "open":
@@ -156,6 +307,7 @@ def build_overview_analytics(
         bucket_rows.append({"label": bucket["label"], "count": bucket["count"], "pct": pct})
 
     department_rows = []
+    dept_peak = max([e["total"] for e in dept_stats.values()] or [0])
     for entry in sorted(dept_stats.values(), key=lambda x: (-x["total"], x["name"])):
         durs = entry["closed_durations"]
         avg_dept_sla = format_duration_seconds(sum(durs) / len(durs)) if durs else "—"
@@ -166,7 +318,14 @@ def build_overview_analytics(
                 "open": entry["open"],
                 "in_progress": entry["in_progress"],
                 "done": entry["done"],
+                "canceled": entry["canceled"],
                 "avg_sla": avg_dept_sla,
+                # Largura da barra empilhada (relativa ao maior departamento) e de cada parte.
+                "bar_pct": _pct(entry["total"], dept_peak),
+                "open_pct": _pct(entry["open"], entry["total"]),
+                "in_progress_pct": _pct(entry["in_progress"], entry["total"]),
+                "done_pct": _pct(entry["done"], entry["total"]),
+                "canceled_pct": _pct(entry["canceled"], entry["total"]),
             }
         )
 
@@ -183,6 +342,48 @@ def build_overview_analytics(
             }
         )
 
+    aging_peak = max(aging_counts or [0])
+    aging_rows = [
+        {
+            "label": label,
+            "count": aging_counts[idx],
+            "pct": _pct(aging_counts[idx], aging_peak),
+            "share": _pct(aging_counts[idx], backlog_total),
+            "level": "crit" if idx >= AGING_CRIT_FROM else ("warn" if idx >= AGING_WARN_FROM else "ok"),
+        }
+        for idx, (label, _limit) in enumerate(AGING_BUCKETS)
+    ]
+    aging_over_4h = sum(aging_counts[AGING_WARN_FROM:])
+
+    workload_items = sorted(workload.items(), key=lambda kv: (-kv[1], kv[0]))
+    workload_peak = max([backlog_unassigned] + [n for _name, n in workload_items] or [0])
+    workload_rows = [
+        {"name": name, "count": n, "pct": _pct(n, workload_peak), "unassigned": False}
+        for name, n in workload_items[:TOP_ROWS]
+    ]
+    if len(workload_items) > TOP_ROWS:
+        rest = sum(n for _name, n in workload_items[TOP_ROWS:])
+        workload_rows.append(
+            {"name": f"Outros ({len(workload_items) - TOP_ROWS})", "count": rest, "pct": _pct(rest, workload_peak), "unassigned": False}
+        )
+    if backlog_unassigned:
+        workload_rows.insert(
+            0,
+            {"name": "Sem responsável", "count": backlog_unassigned, "pct": _pct(backlog_unassigned, workload_peak), "unassigned": True},
+        )
+
+    class_peak = max([r["total"] for r in classification_rows] or [0])
+    top_classifications = [dict(r, pct=_pct(r["total"], class_peak)) for r in classification_rows[:TOP_ROWS]]
+    if len(classification_rows) > TOP_ROWS:
+        rest = sum(r["total"] for r in classification_rows[TOP_ROWS:])
+        top_classifications.append(
+            {"name": f"Outras ({len(classification_rows) - TOP_ROWS})", "total": rest, "pct": _pct(rest, class_peak), "done": None, "avg_sla": ""}
+        )
+
+    sla_peak = max([b["count"] for b in bucket_rows] or [0])
+    for b in bucket_rows:
+        b["bar_pct"] = _pct(b["count"], sla_peak)
+
     return {
         "selected_departments": selected_departments,
         "single_department": single_department,
@@ -190,6 +391,8 @@ def build_overview_analytics(
         "open_age": open_age,
         "date_from": date_from,
         "date_to": date_to,
+        "date_from_display": parsed_from.strftime("%d/%m/%Y") if parsed_from else "",
+        "date_to_display": parsed_to.strftime("%d/%m/%Y") if parsed_to else "",
         "total": total,
         "open_count": open_count,
         "progress_count": progress_count,
@@ -205,4 +408,17 @@ def build_overview_analytics(
         "bucket_rows": bucket_rows,
         "department_rows": department_rows,
         "classification_rows": classification_rows,
+        # Painel de operação (backlog = chamados ainda não encerrados no recorte)
+        "backlog_total": backlog_total,
+        "backlog_unassigned": backlog_unassigned,
+        "backlog_high": backlog_high,
+        "zabbix_down": zabbix_down,
+        "zabbix_normalized": zabbix_normalized,
+        "aging_rows": aging_rows,
+        "aging_over_4h": aging_over_4h,
+        "aging_over_4h_share": _pct(aging_over_4h, backlog_total),
+        "workload_rows": workload_rows,
+        "top_classifications": top_classifications,
+        "timeline": _timeline(tickets, now, parsed_from, parsed_to),
+        "generated_at": now,
     }

@@ -1,0 +1,319 @@
+{% load l10n %}{% comment %}
+Conteúdo do painel Visão Geral (trocado pelos filtros e pela atualização automática).
+Larguras/alturas das barras usam |unlocalize: em pt-BR o Django escreveria "12,5" e o CSS ignoraria.
+Toda barra tem data-tip (dica ao passar o mouse/focar) e o valor também aparece em texto ou nas tabelas.
+{% endcomment %}
+{% with a=analytics %}
+<div class="space-y-4">
+  <p class="text-xs text-slate-500">
+    Recorte:
+    <strong class="font-semibold text-slate-700">{% if a.single_department %}{{ a.single_department.name }}{% elif a.selected_departments %}{{ a.selected_departments|length }} departamentos{% else %}todos os departamentos{% endif %}</strong>
+    · {% if a.date_from or a.date_to %}contato {% if a.date_from_display %}de {{ a.date_from_display }}{% endif %} {% if a.date_to_display %}até {{ a.date_to_display }}{% endif %}{% else %}todo o período{% endif %}
+    · {{ a.total }} chamado{{ a.total|pluralize }}
+    · atualizado às {{ a.generated_at|date:"H:i" }}
+  </p>
+
+  <!-- ============ Indicadores ============ -->
+  <section class="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6" aria-label="Indicadores">
+    <div class="ark-stat ark-stat-hero col-span-2 md:col-span-1">
+      <span class="ark-stat-label">Em aberto agora</span>
+      <span class="ark-stat-value ark-stat-value-hero">{{ a.backlog_total }}</span>
+      <span class="ark-stat-sub">não encerrados, de {{ a.total }} no recorte</span>
+    </div>
+
+    <div class="ark-stat{% if a.backlog_unassigned %} ark-stat-warn{% endif %}">
+      <span class="ark-stat-label">
+        {% if a.backlog_unassigned %}<svg class="h-3.5 w-3.5 text-amber-600" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd"/></svg>{% endif %}
+        Sem responsável
+      </span>
+      <span class="ark-stat-value">{{ a.backlog_unassigned }}</span>
+      <span class="ark-stat-sub">{% if a.backlog_total %}{{ a.backlog_unassigned }} de {{ a.backlog_total }} em aberto{% else %}nenhum em aberto{% endif %}</span>
+    </div>
+
+    <div class="ark-stat">
+      <span class="ark-stat-label">Alta prioridade em aberto</span>
+      <span class="ark-stat-value">{{ a.backlog_high }}</span>
+      <span class="ark-stat-sub">{{ a.aging_over_4h }} abertos há mais de 4 h</span>
+    </div>
+
+    <div class="ark-stat">
+      <span class="ark-stat-label">
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="display:block;flex:none"><circle cx="8" cy="8" r="8" fill="#e11d48"/><path d="M8 4v7.5M4.75 8.5 8 11.75l3.25-3.25" fill="none" stroke="#fff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Zabbix em queda
+      </span>
+      <span class="ark-stat-value">{{ a.zabbix_down }}</span>
+      <span class="ark-stat-sub inline-flex items-center gap-1">
+        <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="display:block;flex:none"><circle cx="8" cy="8" r="8" fill="#059669"/><path d="M8 12V4.5M4.75 7.5 8 4.25l3.25 3.25" fill="none" stroke="#fff" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        {{ a.zabbix_normalized }} normalizado{{ a.zabbix_normalized|pluralize }} a encerrar
+      </span>
+    </div>
+
+    <div class="ark-stat">
+      <span class="ark-stat-label">Encerrados</span>
+      <span class="ark-stat-value">{{ a.closed_total }}</span>
+      <span class="ark-stat-sub">{{ a.resolution_rate }}% concluídos no recorte</span>
+    </div>
+
+    <div class="ark-stat">
+      <span class="ark-stat-label">SLA mediano</span>
+      <span class="ark-stat-value">{{ a.med_sla }}</span>
+      <span class="ark-stat-sub">média {{ a.avg_sla }} · do contato ao encerramento</span>
+    </div>
+  </section>
+
+  <!-- ============ Linha do tempo + idade do backlog ============ -->
+  <section class="grid grid-cols-1 gap-4 xl:grid-cols-12">
+    <div class="ark-card xl:col-span-8">
+      <div class="ark-card-head">
+        <div>
+          <h2 class="ark-card-title">Entradas e encerramentos {{ a.timeline.unit_label }}</h2>
+          <p class="ark-card-sub">{{ a.timeline.opened_total }} entrada{{ a.timeline.opened_total|pluralize }} (hora do contato) · {{ a.timeline.closed_total }} encerramento{{ a.timeline.closed_total|pluralize }}</p>
+        </div>
+        <ul class="ark-legend" aria-label="Legenda">
+          <li><span class="ark-legend-key" style="background:var(--viz-opened)"></span>Entradas</li>
+          <li><span class="ark-legend-key" style="background:var(--viz-closed)"></span>Encerrados</li>
+        </ul>
+      </div>
+      {% if a.timeline.peak %}
+      <div class="ark-tl" role="img" aria-label="Gráfico de colunas: entradas e encerramentos {{ a.timeline.unit_label }}. Valores na dica de cada coluna.">
+        <div class="ark-tl-grid" aria-hidden="true">
+          {% for t in a.timeline.ticks %}
+          <div class="ark-tl-gridline" style="bottom:{{ t.pct|unlocalize }}%"><span>{{ t.value }}</span></div>
+          {% endfor %}
+        </div>
+        <div class="ark-tl-cols">
+          {% for b in a.timeline.buckets %}
+          <div
+            class="ark-tl-col"
+            tabindex="0"
+            data-tip="{{ b.full_label }} · {{ b.opened }} entrada{{ b.opened|pluralize }} · {{ b.closed }} encerrado{{ b.closed|pluralize }}"
+            aria-label="{{ b.full_label }}: {{ b.opened }} entradas, {{ b.closed }} encerrados"
+          >
+            <div class="ark-tl-bars">
+              <span class="ark-tl-bar" style="height:{{ b.opened_pct|unlocalize }}%;background:var(--viz-opened)"></span>
+              <span class="ark-tl-bar" style="height:{{ b.closed_pct|unlocalize }}%;background:var(--viz-closed)"></span>
+            </div>
+            <span class="ark-tl-x">{% if b.show_label %}{{ b.label }}{% endif %}</span>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% else %}
+      <p class="ark-empty">Nenhuma entrada ou encerramento no período.</p>
+      {% endif %}
+    </div>
+
+    <div class="ark-card xl:col-span-4">
+      <div class="ark-card-head">
+        <div>
+          <h2 class="ark-card-title">Há quanto tempo estão abertos</h2>
+          <p class="ark-card-sub">{{ a.backlog_total }} em aberto · {{ a.aging_over_4h_share }}% há mais de 4 h</p>
+        </div>
+      </div>
+      {% if a.backlog_total %}
+      <ul class="ark-hbars">
+        {% for r in a.aging_rows %}
+        <li class="ark-hbar-row" tabindex="0" data-tip="{{ r.label }} · {{ r.count }} chamado{{ r.count|pluralize }} ({{ r.share }}%)">
+          <span class="ark-hbar-name">{{ r.label }}</span>
+          <span class="ark-hbar-track">{% if r.count %}<span class="ark-hbar-fill ark-level-{{ r.level }}" style="width:{{ r.pct|unlocalize }}%"></span>{% endif %}</span>
+          <span class="ark-hbar-val">{{ r.count }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      <ul class="ark-legend mt-3" aria-label="Legenda">
+        <li><span class="ark-legend-key ark-level-ok"></span>Até 4 h</li>
+        <li><span class="ark-legend-key ark-level-warn"></span>Atenção: 4 h a 24 h</li>
+        <li><span class="ark-legend-key ark-level-crit"></span>Crítico: acima de 24 h</li>
+      </ul>
+      {% else %}
+      <p class="ark-empty">Nenhum chamado em aberto no recorte.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- ============ Departamentos + SLA ============ -->
+  <section class="grid grid-cols-1 gap-4 xl:grid-cols-12">
+    <div class="ark-card xl:col-span-7">
+      <div class="ark-card-head">
+        <div>
+          <h2 class="ark-card-title">Chamados por departamento</h2>
+          <p class="ark-card-sub">Situação atual de cada departamento solucionador</p>
+        </div>
+        <ul class="ark-legend" aria-label="Legenda">
+          <li><span class="ark-legend-key" style="background:var(--viz-open)"></span>Aberto</li>
+          <li><span class="ark-legend-key" style="background:var(--viz-progress)"></span>Em andamento</li>
+          <li><span class="ark-legend-key" style="background:var(--viz-done)"></span>Concluído</li>
+          <li><span class="ark-legend-key" style="background:var(--viz-canceled)"></span>Cancelado</li>
+        </ul>
+      </div>
+      {% if a.department_rows %}
+      <ul class="ark-hbars">
+        {% for r in a.department_rows %}
+        <li
+          class="ark-hbar-row"
+          tabindex="0"
+          data-tip="{{ r.name }} · {{ r.total }} no total · {{ r.open }} aberto{{ r.open|pluralize }} · {{ r.in_progress }} em andamento · {{ r.done }} concluído{{ r.done|pluralize }}{% if r.canceled %} · {{ r.canceled }} cancelado{{ r.canceled|pluralize }}{% endif %} · SLA médio {{ r.avg_sla }}"
+        >
+          <span class="ark-hbar-name" title="{{ r.name }}">{{ r.name }}</span>
+          <span class="ark-hbar-track ark-hbar-track-plain">
+            <span class="ark-stack" style="width:{{ r.bar_pct|unlocalize }}%">
+              {% if r.open %}<span style="flex:{{ r.open }};background:var(--viz-open)"></span>{% endif %}
+              {% if r.in_progress %}<span style="flex:{{ r.in_progress }};background:var(--viz-progress)"></span>{% endif %}
+              {% if r.done %}<span style="flex:{{ r.done }};background:var(--viz-done)"></span>{% endif %}
+              {% if r.canceled %}<span style="flex:{{ r.canceled }};background:var(--viz-canceled)"></span>{% endif %}
+            </span>
+          </span>
+          <span class="ark-hbar-val">{{ r.total }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ark-empty">Nenhum chamado no recorte.</p>
+      {% endif %}
+    </div>
+
+    <div class="ark-card xl:col-span-5">
+      <div class="ark-card-head">
+        <div>
+          <h2 class="ark-card-title">SLA dos encerrados</h2>
+          <p class="ark-card-sub">{{ a.closed_total }} encerrado{{ a.closed_total|pluralize }} · tempo do contato ao encerramento</p>
+        </div>
+      </div>
+      <dl class="grid grid-cols-4 gap-2 border-b border-slate-100 pb-3">
+        <div><dt class="ark-mini-label">Mediana</dt><dd class="ark-mini-value">{{ a.med_sla }}</dd></div>
+        <div><dt class="ark-mini-label">Média</dt><dd class="ark-mini-value">{{ a.avg_sla }}</dd></div>
+        <div><dt class="ark-mini-label">Mais rápido</dt><dd class="ark-mini-value">{{ a.min_sla }}</dd></div>
+        <div><dt class="ark-mini-label">Mais lento</dt><dd class="ark-mini-value">{{ a.max_sla }}</dd></div>
+      </dl>
+      {% if a.closed_total %}
+      <ul class="ark-hbars mt-3">
+        {% for b in a.bucket_rows %}
+        <li class="ark-hbar-row" tabindex="0" data-tip="{{ b.label }} · {{ b.count }} encerrado{{ b.count|pluralize }} ({{ b.pct }}%)">
+          <span class="ark-hbar-name">{{ b.label }}</span>
+          <span class="ark-hbar-track">{% if b.count %}<span class="ark-hbar-fill" style="width:{{ b.bar_pct|unlocalize }}%;background:var(--viz-closed)"></span>{% endif %}</span>
+          <span class="ark-hbar-val">{{ b.count }} <span class="ark-hbar-share">{{ b.pct }}%</span></span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ark-empty">Nenhum chamado encerrado no recorte.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- ============ Responsáveis + classificações ============ -->
+  <section class="grid grid-cols-1 gap-4 xl:grid-cols-12">
+    <div class="ark-card xl:col-span-5">
+      <div class="ark-card-head">
+        <div>
+          <h2 class="ark-card-title">Carga por responsável</h2>
+          <p class="ark-card-sub">Chamados em aberto com cada pessoa</p>
+        </div>
+      </div>
+      {% if a.workload_rows %}
+      <ul class="ark-hbars">
+        {% for r in a.workload_rows %}
+        <li class="ark-hbar-row" tabindex="0" data-tip="{{ r.name }} · {{ r.count }} em aberto">
+          <span class="ark-hbar-name{% if r.unassigned %} font-semibold text-amber-700{% endif %}" title="{{ r.name }}">{{ r.name }}</span>
+          <span class="ark-hbar-track"><span class="ark-hbar-fill{% if r.unassigned %} ark-level-warn{% endif %}" style="width:{{ r.pct|unlocalize }}%"></span></span>
+          <span class="ark-hbar-val">{{ r.count }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ark-empty">Nenhum chamado em aberto no recorte.</p>
+      {% endif %}
+    </div>
+
+    <div class="ark-card xl:col-span-7">
+      <div class="ark-card-head">
+        <div>
+          <h2 class="ark-card-title">Principais classificações</h2>
+          <p class="ark-card-sub">Volume no recorte · SLA médio dos encerrados</p>
+        </div>
+      </div>
+      {% if a.top_classifications %}
+      <ul class="ark-hbars">
+        {% for r in a.top_classifications %}
+        <li class="ark-hbar-row ark-hbar-row-wide" tabindex="0" data-tip="{{ r.name }} · {{ r.total }} chamado{{ r.total|pluralize }}{% if r.avg_sla %} · SLA médio {{ r.avg_sla }}{% endif %}">
+          <span class="ark-hbar-name" title="{{ r.name }}">{{ r.name }}</span>
+          <span class="ark-hbar-track"><span class="ark-hbar-fill" style="width:{{ r.pct|unlocalize }}%"></span></span>
+          <span class="ark-hbar-val">{{ r.total }}</span>
+          <span class="ark-hbar-extra">{% if r.avg_sla %}{{ r.avg_sla }}{% endif %}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="ark-empty">Nenhum chamado no recorte.</p>
+      {% endif %}
+    </div>
+  </section>
+
+  <!-- ============ Tabelas (todos os valores, sem depender de passar o mouse) ============ -->
+  <details class="ark-card group" {% if not a.total %}open{% endif %}>
+    <summary class="flex cursor-pointer list-none items-center justify-between gap-2">
+      <span class="ark-card-title">Tabelas detalhadas</span>
+      <span class="text-xs font-medium text-brand-700 group-open:hidden">Mostrar</span>
+      <span class="hidden text-xs font-medium text-brand-700 group-open:inline">Ocultar</span>
+    </summary>
+    <div class="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <div class="overflow-x-auto rounded-lg border border-slate-200">
+        <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
+          <caption class="sr-only">Chamados por departamento</caption>
+          <thead class="bg-slate-50 font-semibold text-slate-600">
+            <tr>
+              <th class="px-3 py-2">Departamento</th>
+              <th class="px-3 py-2 text-right">Total</th>
+              <th class="px-3 py-2 text-right">Abertos</th>
+              <th class="px-3 py-2 text-right">Andamento</th>
+              <th class="px-3 py-2 text-right">Concluídos</th>
+              <th class="px-3 py-2 text-right">Cancelados</th>
+              <th class="px-3 py-2 text-right">SLA médio</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 tabular-nums text-slate-700">
+            {% for row in a.department_rows %}
+            <tr>
+              <td class="px-3 py-2 font-medium text-slate-900">{{ row.name }}</td>
+              <td class="px-3 py-2 text-right font-semibold">{{ row.total }}</td>
+              <td class="px-3 py-2 text-right">{{ row.open }}</td>
+              <td class="px-3 py-2 text-right">{{ row.in_progress }}</td>
+              <td class="px-3 py-2 text-right">{{ row.done }}</td>
+              <td class="px-3 py-2 text-right">{{ row.canceled }}</td>
+              <td class="px-3 py-2 text-right">{{ row.avg_sla }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7" class="px-3 py-4 text-center text-slate-500">Nenhum chamado no recorte.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="overflow-x-auto rounded-lg border border-slate-200">
+        <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
+          <caption class="sr-only">Chamados por classificação</caption>
+          <thead class="bg-slate-50 font-semibold text-slate-600">
+            <tr>
+              <th class="px-3 py-2">Classificação</th>
+              <th class="px-3 py-2 text-right">Total</th>
+              <th class="px-3 py-2 text-right">Concluídos</th>
+              <th class="px-3 py-2 text-right">SLA médio</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 tabular-nums text-slate-700">
+            {% for row in a.classification_rows %}
+            <tr>
+              <td class="px-3 py-2 font-medium text-slate-900">{{ row.name }}</td>
+              <td class="px-3 py-2 text-right font-semibold">{{ row.total }}</td>
+              <td class="px-3 py-2 text-right">{{ row.done }}</td>
+              <td class="px-3 py-2 text-right">{{ row.avg_sla }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="px-3 py-4 text-center text-slate-500">Nenhum chamado no recorte.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+</div>
+{% endwith %}

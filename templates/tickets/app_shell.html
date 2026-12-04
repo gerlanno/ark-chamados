@@ -1,0 +1,228 @@
+{% extends "base.html" %}
+{% load static %}
+{% comment %}
+Casca do app (menu lateral + cabeçalho + modais). As páginas estendem este template e
+preenchem page_heading, header_extra e main; active_nav marca o item do menu ("queue" ou "overview").
+{% endcomment %}
+
+{% block content %}
+<div class="ark-shell">
+  <!-- Fundo do drawer (só no celular/tablet). Fecha o menu; não há formulário aqui. -->
+  <div id="sidebarBackdrop" class="ark-sb-backdrop" hidden></div>
+
+  <!-- ===================== SIDEBAR ===================== -->
+  <aside id="appSidebar" class="ark-sidebar" aria-label="Menu principal">
+    <div class="flex h-16 shrink-0 items-center gap-3 px-4">
+      <img
+        src="{% static 'img/ark_logo_navy.svg' %}"
+        alt="Logo ARK"
+        class="h-9 w-9 shrink-0 rounded-lg ring-1 ring-white/15"
+      />
+      <div class="ark-sb-label min-w-0 leading-tight">
+        <div class="truncate text-[15px] font-semibold text-white">ARK Chamados</div>
+        <div class="truncate text-xs text-navy-300">Contingência Atrix → AIR</div>
+      </div>
+      <button
+        id="sidebarCloseBtn"
+        type="button"
+        class="ml-auto rounded-md p-1.5 text-navy-300 hover:bg-white/10 hover:text-white lg:hidden"
+        aria-label="Fechar menu"
+        title="Fechar menu"
+      >
+        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="px-3 pb-3">
+      <button
+        id="openNewTicketBtn"
+        type="button"
+        hx-get="{% url 'tickets:new_ticket_modal' %}"
+        hx-target="#newTicketModalContainer"
+        hx-swap="innerHTML"
+        title="Novo chamado (atalho: N)"
+        aria-keyshortcuts="N"
+        class="ark-sb-primary group flex w-full items-center gap-2.5 rounded-lg bg-brand-500 px-3 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-brand-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 transition"
+      >
+        <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+        </svg>
+        <span class="ark-sb-label flex-1 text-left">Novo chamado</span>
+        <kbd class="ark-sb-label rounded border border-white/25 bg-white/10 px-1.5 font-mono text-[11px] font-medium text-white/80">N</kbd>
+      </button>
+    </div>
+
+    <nav class="flex-1 space-y-0.5 overflow-y-auto px-3 py-2" aria-label="Navegação">
+      <a href="{% url 'tickets:dashboard' %}" class="ark-sb-item"{% if active_nav == 'queue' %} aria-current="page"{% endif %} title="Fila de chamados">
+        <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10" />
+        </svg>
+        <span class="ark-sb-label">Fila de chamados</span>
+      </a>
+
+      {% if request.user.can_view_overview %}
+      <a
+        id="openOverviewBtn"
+        href="{% url 'tickets:overview' %}"
+        class="ark-sb-item"{% if active_nav == 'overview' %} aria-current="page"{% endif %}
+        title="Visão Geral: painel de operação e SLA"
+      >
+        <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+        </svg>
+        <span class="ark-sb-label">Visão Geral</span>
+      </a>
+      {% endif %}
+
+      {% if request.user.is_admin %}
+      <button
+        id="openExportCsvBtn"
+        type="button"
+        hx-get="{% url 'tickets:export_csv_modal' %}"
+        hx-include="#filtersForm"
+        hx-target="#exportModalContainer"
+        hx-swap="innerHTML"
+        class="ark-sb-item"
+        title="Exportar CSV com os filtros atuais"
+      >
+        <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+        </svg>
+        <span class="ark-sb-label">Exportar CSV</span>
+      </button>
+
+      <button
+        id="openUsersModalBtn"
+        type="button"
+        hx-get="{% url 'accounts:users_modal' %}"
+        hx-target="#usersModalContainer"
+        hx-swap="innerHTML"
+        class="ark-sb-item"
+        title="Gerenciar usuários"
+      >
+        <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+        <span class="ark-sb-label">Usuários</span>
+      </button>
+      {% endif %}
+    </nav>
+
+    <div class="shrink-0 space-y-0.5 border-t border-white/10 px-3 py-3">
+      <button
+        id="themeToggleBtn"
+        type="button"
+        title="Alternar tema claro/escuro"
+        aria-label="Alternar tema claro/escuro"
+        class="ark-sb-item"
+      >
+        <svg id="sunIcon" class="hidden h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+        </svg>
+        <svg id="moonIcon" class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+        </svg>
+        <span class="ark-sb-label">Tema claro/escuro</span>
+      </button>
+
+      <button
+        id="openChangePasswordBtn"
+        type="button"
+        hx-get="{% url 'accounts:change_password_modal' %}"
+        hx-target="#passwordModalContainer"
+        hx-swap="innerHTML"
+        title="Alterar minha senha"
+        class="ark-sb-item"
+      >
+        <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+        </svg>
+        <span class="ark-sb-label">Alterar senha</span>
+      </button>
+
+      <div class="ark-sb-user mt-2 flex items-center gap-2.5 rounded-lg bg-white/5 px-2 py-2">
+        <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-navy-600 text-xs font-semibold uppercase text-white" aria-hidden="true">{{ request.user.name|slice:":1" }}</span>
+        <div class="ark-sb-label min-w-0 flex-1 leading-tight">
+          <div class="truncate text-sm font-medium text-white">{{ request.user.name }}</div>
+          <div class="truncate text-xs text-navy-300">{{ request.user.role_label }}</div>
+        </div>
+        <form method="post" action="{% url 'accounts:logout' %}" class="ark-sb-logout">
+          {% csrf_token %}
+          <button
+            type="submit"
+            title="Sair do sistema"
+            aria-label="Sair do sistema"
+            class="rounded-md p-1.5 text-navy-300 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 transition"
+          >
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+          </button>
+        </form>
+      </div>
+
+      <button
+        id="sidebarCollapseBtn"
+        type="button"
+        class="ark-sb-item ark-sb-collapse mt-1 hidden lg:flex"
+        aria-controls="appSidebar"
+        aria-expanded="true"
+        title="Recolher menu"
+      >
+        <svg class="ark-sb-collapse-icon h-5 w-5 shrink-0 transition-transform" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+        </svg>
+        <span class="ark-sb-label">Recolher menu</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ===================== CONTEÚDO ===================== -->
+  <div class="ark-main">
+    <header class="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6 2xl:px-8">
+      <button
+        id="sidebarOpenBtn"
+        type="button"
+        class="-ml-1.5 rounded-md p-1.5 text-slate-600 hover:bg-slate-100 lg:hidden"
+        aria-label="Abrir menu"
+        aria-controls="appSidebar"
+        aria-expanded="false"
+      >
+        <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+      <div class="min-w-0 flex-1">
+        <h1 class="truncate text-base font-semibold text-slate-900 sm:text-lg">{% block page_heading %}{% endblock %}</h1>
+      </div>
+{% block header_extra %}{% endblock %}
+      <button
+        type="button"
+        data-ark-new-ticket
+        hx-get="{% url 'tickets:new_ticket_modal' %}"
+        hx-target="#newTicketModalContainer"
+        hx-swap="innerHTML"
+        class="inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 lg:hidden"
+      >
+        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+        </svg>
+        <span>Novo</span>
+      </button>
+    </header>
+
+    <main class="flex-1 space-y-4 px-4 py-4 sm:px-6 sm:py-5 2xl:px-8">
+{% block main %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+<!-- Containers de Modais HTMX -->
+<div id="newTicketModalContainer"></div>
+<div id="detailModalContainer"></div>
+<div id="usersModalContainer"></div>
+<div id="exportModalContainer"></div>
+<div id="passwordModalContainer"></div>
+{% endblock %}

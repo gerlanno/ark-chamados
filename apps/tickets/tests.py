@@ -777,7 +777,7 @@ class SeedAndTicketWorkflowTests(TestCase):
         self.assertIn("Protocolo;Tempo Aberto", body)
         self.assertIn(t_old.open_duration_display, body)
 
-    def test_overview_modal_permissions_and_sla_metrics(self):
+    def test_overview_page_permissions_and_sla_metrics(self):
         t1 = self._create_sample_ticket(actor=self.user_a, dept=self.dept_n1)
         t1 = assign_ticket_to_user(ticket=t1, actor=self.user_a)
         closure_n1 = ClosureClassification.objects.filter(department=self.dept_n1).first()
@@ -799,13 +799,13 @@ class SeedAndTicketWorkflowTests(TestCase):
         self.client.force_login(self.user_a)
         dash_user = self.client.get(reverse("tickets:dashboard"))
         self.assertNotContains(dash_user, 'id="openOverviewBtn"')
-        self.assertEqual(self.client.get(reverse("tickets:overview_modal")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("tickets:overview")).status_code, 403)
 
         # Gestor vê botão e acessa Visão Geral com SLA
         self.client.force_login(self.manager)
         dash_mgr = self.client.get(reverse("tickets:dashboard"))
         self.assertContains(dash_mgr, 'id="openOverviewBtn"')
-        overview_mgr = self.client.get(reverse("tickets:overview_modal"))
+        overview_mgr = self.client.get(reverse("tickets:overview"))
         self.assertEqual(overview_mgr.status_code, 200)
         self.assertContains(overview_mgr, "Visão Geral")
         self.assertContains(overview_mgr, "SUPORTE N1")
@@ -813,7 +813,7 @@ class SeedAndTicketWorkflowTests(TestCase):
         # Administrador também acessa Visão Geral filtrando por departamento
         self.client.force_login(self.admin)
         overview_adm = self.client.get(
-            reverse("tickets:overview_modal"),
+            reverse("tickets:overview"),
             {"department": self.dept_n1.id},
         )
         self.assertEqual(overview_adm.status_code, 200)
@@ -1956,13 +1956,13 @@ class OverviewFilterTests(TestCase):
         data = build_overview_analytics(open_age="xyz")
         self.assertEqual(data["total"], 2)
 
-    def test_overview_modal_renders_filters(self):
+    def test_overview_page_renders_filters(self):
         self._create(self.dept_a)
         self._create(self.dept_b)
         self._create(self.dept_c)
         self.client.force_login(self.manager)
         resp = self.client.get(
-            reverse("tickets:overview_modal"),
+            reverse("tickets:overview"),
             {
                 "department": [str(self.dept_a.id), str(self.dept_b.id), "abc"],
                 "status": ["__GROUP_OPEN__"],
@@ -1978,25 +1978,124 @@ class OverviewFilterTests(TestCase):
         self.assertRegex(html, r'<option value="2h"\s+selected')
         self.assertRegex(html, r'name="status"\s+value="__GROUP_OPEN__"\s+class="[^"]*"\s+checked')
 
-    def test_overview_modal_does_not_build_full_filter_options(self):
+    def test_overview_page_does_not_build_full_filter_options(self):
         # A Visão Geral só precisa de departamentos e status; não monta as opções da fila inteira.
         self._create(self.dept_a)
         self.client.force_login(self.manager)
         with mock.patch("apps.tickets.views._build_filter_options", side_effect=AssertionError):
-            resp = self.client.get(reverse("tickets:overview_modal"))
+            resp = self.client.get(reverse("tickets:overview"))
         self.assertEqual(resp.status_code, 200)
         html = resp.content.decode()
         self.assertRegex(html, r'name="department"\s+value="%d"' % self.dept_a.id)
         self.assertRegex(html, r'name="status"\s+value="__GROUP_DONE__"')
 
-    def test_overview_modal_single_department_header(self):
+    def test_overview_single_department_header(self):
         self._create(self.dept_a)
         self.client.force_login(self.manager)
-        resp = self.client.get(reverse("tickets:overview_modal"), {"department": str(self.dept_a.id)})
-        self.assertContains(resp, "Detalhamento por Classificação")
-        resp = self.client.get(reverse("tickets:overview_modal"))
-        self.assertContains(resp, "Todos os departamentos")
-        self.assertContains(resp, "Detalhamento por Departamento Solucionador")
+        resp = self.client.get(reverse("tickets:overview"), {"department": str(self.dept_a.id)})
+        self.assertRegex(resp.content.decode(), r"Recorte:\s*<strong[^>]*>SUPORTE N1</strong>")
+        resp = self.client.get(reverse("tickets:overview"))
+        self.assertRegex(resp.content.decode(), r"Recorte:\s*<strong[^>]*>todos os departamentos</strong>")
+
+    def test_overview_is_a_page_and_htmx_gets_only_the_content(self):
+        self._create(self.dept_a)
+        self.client.force_login(self.manager)
+        page = self.client.get(reverse("tickets:overview"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, 'id="appSidebar"')
+        self.assertContains(page, 'id="overviewFilters"')
+        self.assertRegex(page.content.decode(), r'id="openOverviewBtn"[^>]*href="/visao-geral/"[^>]*aria-current="page"')
+        self.assertEqual(page["Cache-Control"], "no-store, no-cache, must-revalidate")
+
+        partial = self.client.get(reverse("tickets:overview"), HTTP_HX_REQUEST="true")
+        self.assertEqual(partial.status_code, 200)
+        self.assertNotContains(partial, 'id="appSidebar"')
+        self.assertNotContains(partial, 'id="overviewFilters"')
+        self.assertContains(partial, "Em aberto agora")
+
+        # Na fila, o item ativo do menu é a fila, e a Visão Geral é um link (não abre modal)
+        dash = self.client.get(reverse("tickets:dashboard"))
+        self.assertRegex(dash.content.decode(), r'href="/"[^>]*aria-current="page"')
+        self.assertNotContains(dash, "overviewModalContainer")
+
+    def test_overview_bar_widths_use_dot_decimal(self):
+        # Em pt-BR o Django localizaria 33.3 como "33,3"; o CSS precisa do ponto.
+        for _ in range(3):
+            self._create(self.dept_a)
+        self._create(self.dept_b)
+        self._create(self.dept_b)
+        self.client.force_login(self.manager)
+        html = self.client.get(reverse("tickets:overview"), HTTP_HX_REQUEST="true").content.decode()
+        self.assertIn("width:66.7%", html)
+        self.assertNotRegex(html, r"(width|height|bottom):\d+,\d")
+
+    def test_overview_period_presets(self):
+        self.client.force_login(self.manager)
+        today = timezone.localdate().isoformat()
+        resp = self.client.get(reverse("tickets:overview"), {"date_from": today, "date_to": today})
+        self.assertRegex(resp.content.decode(), r'data-period-from="%s"\s+data-period-to="%s"\s+aria-pressed="true"' % (today, today))
+        resp = self.client.get(reverse("tickets:overview"))
+        self.assertRegex(resp.content.decode(), r'data-period-from=""\s+data-period-to=""\s+aria-pressed="true"')
+
+    def test_operational_metrics(self):
+        from apps.tickets.analytics import AGING_BUCKETS
+
+        # Backlog: 1 recente sem responsável, 1 antigo (10 h) atribuído e de alta prioridade
+        recent = self._create(self.dept_a, contact_ago=timedelta(minutes=10))
+        old = self._create(self.dept_a, contact_ago=timedelta(hours=10))
+        Ticket.objects.filter(pk=old.pk).update(assignee=self.manager, priority=Ticket.Priority.HIGH)
+        # Zabbix: um em queda e um já normalizado, ambos sem encerrar
+        z_down = self._create(self.dept_b, contact_ago=timedelta(minutes=30))
+        z_ok = self._create(self.dept_b, contact_ago=timedelta(hours=1))
+        Ticket.objects.filter(pk=z_down.pk).update(source=Ticket.Source.ZABBIX, external_event_id="1")
+        Ticket.objects.filter(pk=z_ok.pk).update(
+            source=Ticket.Source.ZABBIX, external_event_id="2", monitoring_resolved_at=timezone.now()
+        )
+        # Encerrado não entra no backlog
+        self._create(self.dept_a, contact_ago=timedelta(hours=3), closed_after=timedelta(hours=2))
+
+        data = build_overview_analytics()
+        self.assertEqual(data["total"], 5)
+        self.assertEqual(data["backlog_total"], 4)
+        self.assertEqual(data["backlog_unassigned"], 3)
+        self.assertEqual(data["backlog_high"], 1)
+        self.assertEqual(data["zabbix_down"], 1)
+        self.assertEqual(data["zabbix_normalized"], 1)
+
+        aging = {r["label"]: r["count"] for r in data["aging_rows"]}
+        self.assertEqual(len(data["aging_rows"]), len(AGING_BUCKETS))
+        self.assertEqual(aging["Até 45 min"], 2)       # recent (10 min) e z_down (30 min)
+        self.assertEqual(aging["45 min a 2 h"], 1)     # z_ok (1 h)
+        self.assertEqual(aging["8 h a 24 h"], 1)       # old (10 h)
+        self.assertEqual(data["aging_over_4h"], 1)
+        levels = {r["label"]: r["level"] for r in data["aging_rows"]}
+        self.assertEqual(levels["Até 45 min"], "ok")
+        self.assertEqual(levels["8 h a 24 h"], "warn")
+        self.assertEqual(levels["Acima de 72 h"], "crit")
+
+        workload = [(r["name"], r["count"], r["unassigned"]) for r in data["workload_rows"]]
+        self.assertEqual(workload[0], ("Sem responsável", 3, True))
+        self.assertIn(("Gestor Overview", 1, False), workload)
+
+        timeline = data["timeline"]
+        self.assertEqual(timeline["unit"], "hour")  # tudo nas últimas horas
+        self.assertEqual(timeline["opened_total"], 5)
+        self.assertEqual(timeline["closed_total"], 1)
+        self.assertGreaterEqual(timeline["axis_max"], timeline["peak"])
+        self.assertEqual([t["pct"] for t in timeline["ticks"]], [100, 75, 50, 25, 0])
+
+    def test_timeline_granularity_follows_period(self):
+        self._create(self.dept_a, contact_ago=timedelta(days=3))
+        self._create(self.dept_a, contact_ago=timedelta(days=1))
+        data = build_overview_analytics()
+        self.assertEqual(data["timeline"]["unit"], "day")
+        self.assertEqual(data["timeline"]["opened_total"], 2)
+        today = timezone.localdate()
+        data = build_overview_analytics(
+            date_from=(today - timedelta(days=90)).isoformat(), date_to=today.isoformat()
+        )
+        self.assertEqual(data["timeline"]["unit"], "week")
+        self.assertEqual(data["timeline"]["opened_total"], 2)
 
 
 class LoggingSettingsTests(TestCase):
