@@ -1,31 +1,32 @@
 <section
   id="ticketsTableSection"
   data-page="{{ page_obj.number }}"
-  class="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden"
+  class="rounded-xl border border-slate-200 bg-white shadow-xs overflow-hidden"
+  aria-labelledby="ticketsTableTitle"
 >
-  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-6 py-4">
-    <div class="flex items-center gap-2.5">
-      <h2 class="text-base font-semibold text-slate-900">Fila de Chamados</h2>
-      <span id="ticketsCountBadge" class="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">
+  <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3 sm:px-5">
+    <div class="flex items-center gap-2">
+      <h2 id="ticketsTableTitle" class="text-sm font-semibold text-slate-900">Chamados</h2>
+      <span id="ticketsCountBadge" class="rounded-full bg-brand-100 px-2 py-0.5 font-mono text-xs font-semibold text-brand-700">
         {{ tickets_total_filtered }}
       </span>
     </div>
-    <span class="text-xs text-slate-400">Clique em um chamado para visualizar e auditar</span>
+    <span class="hidden text-xs text-slate-500 sm:inline">Clique ou tecle Enter numa linha para abrir o chamado</span>
   </div>
 
   {% if page_obj.object_list %}
   <div class="overflow-x-auto">
-    <table class="min-w-full divide-y divide-slate-200 text-left">
-      <thead class="bg-slate-50/80 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+    <table class="ark-queue min-w-full text-left">
+      <thead class="whitespace-nowrap border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
         <tr>
-          <th class="px-5 py-3.5">Protocolo / Bdesk</th>
-          <th class="px-5 py-3.5">Código Cliente / Designador</th>
-          <th class="px-5 py-3.5">Assunto & Classificação</th>
-          <th class="px-5 py-3.5">Contato / Depto Solucionador</th>
-          <th class="px-5 py-3.5">Responsável</th>
-          <th class="px-5 py-3.5">Prioridade</th>
-          <th class="px-5 py-3.5">Tempo Aberto</th>
-          <th class="px-5 py-3.5">Status</th>
+          <th scope="col" class="px-4 py-2.5 font-medium sm:pl-5">Protocolo</th>
+          <th scope="col" class="hidden px-4 py-2.5 font-medium xl:table-cell">Cliente</th>
+          <th scope="col" class="px-4 py-2.5 font-medium">Assunto</th>
+          <th scope="col" class="hidden px-4 py-2.5 font-medium 2xl:table-cell">Contato e departamento</th>
+          <th scope="col" class="hidden px-4 py-2.5 font-medium xl:table-cell">Responsável</th>
+          <th scope="col" class="px-4 py-2.5 font-medium">Prioridade</th>
+          <th scope="col" class="hidden px-4 py-2.5 font-medium md:table-cell" title="Do contato do cliente até agora (ou até o encerramento)">Tempo aberto</th>
+          <th scope="col" class="px-4 py-2.5 font-medium sm:pr-5">Status</th>
         </tr>
       </thead>
       <tbody class="divide-y divide-slate-100 text-sm">
@@ -34,60 +35,61 @@
           hx-get="{% url 'tickets:ticket_detail' t.id %}"
           hx-target="#detailModalContainer"
           hx-swap="innerHTML"
-          class="ticket-row cursor-pointer hover:bg-brand-50/40 transition"
+          hx-trigger="click, keyup[key=='Enter']"
+          tabindex="0"
+          aria-label="Abrir chamado {{ t.protocol }}: {{ t.subject }}"
+          class="ticket-row cursor-pointer transition-colors {% if t.priority == 'Alta' %}ark-prio-high{% elif t.priority == 'Média' %}ark-prio-mid{% endif %}{% if t.is_closed %} ark-row-closed{% endif %}"
         >
-          <td class="px-5 py-4 whitespace-nowrap">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <span class="rounded-lg bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-800">
-                {{ t.protocol }}
-              </span>
+          <td class="ark-c-proto px-4 py-2.5 sm:pl-5">
+            <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+              <span class="font-mono text-[13px] font-semibold text-slate-900">{{ t.protocol }}</span>
               {% if t.bdesk_ticket %}
-              <span class="rounded-md bg-purple-50 border border-purple-200 px-2 py-0.5 font-mono text-[11px] font-semibold text-purple-700">
-                Bdesk: {{ t.bdesk_ticket }}
-              </span>
+              <span class="rounded bg-purple-50 px-1.5 py-px font-mono text-[11px] font-semibold text-purple-700 ring-1 ring-inset ring-purple-200" title="Ticket Bdesk">{{ t.bdesk_ticket }}</span>
               {% endif %}
-              {% if t.source == 'zabbix' %}<span data-source-badge="zabbix" class="rounded-md bg-orange-50 border border-orange-200 px-2 py-0.5 text-[11px] font-semibold text-orange-700">Zabbix</span>{% endif %}
+              {% if t.source == 'zabbix' %}<span data-source-badge="zabbix" class="rounded bg-orange-50 px-1.5 py-px text-[11px] font-semibold text-orange-700 ring-1 ring-inset ring-orange-200" title="Aberto automaticamente pelo Zabbix">Zabbix</span>{% endif %}
             </div>
-            <div class="mt-1 text-[11px] text-slate-500" title="Data/hora do contato do cliente">Contato: {{ t.contact_at|date:"d/m/Y H:i" }}</div>
-            {% if t.created_at|date:"d/m/Y H:i" != t.contact_at|date:"d/m/Y H:i" %}
-            <div class="text-[10px] text-slate-400" title="Hora em que o chamado foi registrado no sistema">Registro: {{ t.created_at|date:"d/m/Y H:i" }}</div>
-            {% endif %}
+            <div class="mt-0.5 whitespace-nowrap text-xs text-slate-500" title="{% if t.created_at|date:'d/m/Y H:i' != t.contact_at|date:'d/m/Y H:i' %}Registrado no sistema em {{ t.created_at|date:'d/m/Y H:i' }}{% else %}Data/hora do contato do cliente{% endif %}">
+              Contato {{ t.contact_at|date:"d/m/Y H:i" }}{% if t.created_at|date:"d/m/Y H:i" != t.contact_at|date:"d/m/Y H:i" %}<span class="hidden 2xl:inline"> (reg. {{ t.created_at|date:"H:i" }})</span>{% endif %}
+            </div>
           </td>
-          <td class="px-5 py-4 whitespace-nowrap">
-            <div class="text-sm font-semibold text-slate-900">{{ t.client_code }}</div>
-            <div class="text-xs text-slate-500">Designador: {{ t.designator }}</div>
+          <td class="ark-c-client hidden whitespace-nowrap px-4 py-2.5 xl:table-cell">
+            <div class="font-medium text-slate-900">{{ t.client_code }}</div>
+            <div class="text-xs text-slate-500">{{ t.designator }}</div>
           </td>
-          <td class="px-5 py-4">
-            <div class="font-semibold text-slate-900">
-              {{ t.subject }}
+          <td class="ark-c-subject w-full min-w-[12rem] max-w-0 px-4 py-2.5">
+            <div class="flex min-w-0 items-center gap-1.5">
+              <span class="ark-subject truncate font-medium text-slate-900" title="{{ t.subject }}">{{ t.subject }}</span>
+              {% if not t.assignee and not t.is_closed %}
+              <span class="hidden shrink-0 rounded bg-amber-50 px-1.5 py-px text-[11px] font-medium text-amber-800 ring-1 ring-inset ring-amber-200 md:inline xl:hidden">Não atribuído</span>
+              {% endif %}
               {% if t.is_closed %}
-              <span class="ml-1.5 rounded-md bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700">Encerrado</span>
+              <span class="shrink-0 rounded bg-slate-200 px-1.5 py-px text-[11px] font-semibold text-slate-700">Encerrado</span>
               {% endif %}
             </div>
-            <div class="text-xs text-slate-500">{{ t.classification }}</div>
+            <div class="mt-0.5 truncate text-xs text-slate-500">
+              <span class="hidden font-medium text-slate-700 md:inline xl:hidden">{{ t.client_code }}<span class="mx-1 text-slate-300" aria-hidden="true">/</span></span>{{ t.classification }}<span class="2xl:hidden"><span class="mx-1 text-slate-300" aria-hidden="true">/</span>{{ t.solver_department.name }}</span>
+            </div>
           </td>
-          <td class="px-5 py-4 whitespace-nowrap">
-            <div class="text-sm font-medium text-slate-800">{{ t.contact_info }}</div>
-            <div class="text-xs text-slate-500">{{ t.solver_department.name }}</div>
+          <td class="ark-c-contact hidden px-4 py-2.5 2xl:table-cell">
+            <div class="max-w-[16rem] truncate text-slate-800" title="{{ t.contact_info }}">{{ t.contact_info }}</div>
+            <div class="max-w-[16rem] truncate text-xs text-slate-500" title="{{ t.solver_department.name }}">{{ t.solver_department.name }}</div>
           </td>
-          <td class="px-5 py-4 whitespace-nowrap">
+          <td class="ark-c-assignee hidden whitespace-nowrap px-4 py-2.5 xl:table-cell">
             {% if t.assignee %}
-            <span class="text-sm font-medium text-slate-800">{{ t.assignee.name }}</span>
+            <span class="text-slate-800">{{ t.assignee.name }}</span>
             {% else %}
-            <span class="text-sm font-medium text-slate-400 italic">Não atribuído</span>
+            <span class="rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200">Não atribuído</span>
             {% endif %}
           </td>
-          <td class="px-5 py-4 whitespace-nowrap">
-            <span class="rounded-full px-2.5 py-1 text-xs font-semibold {% if t.priority == 'Alta' %}bg-rose-50 text-rose-700 border border-rose-200{% elif t.priority == 'Média' %}bg-amber-50 text-amber-700 border border-amber-200{% else %}bg-slate-100 text-slate-700 border border-slate-200{% endif %}">
-              {{ t.priority }}
-            </span>
+          <td class="ark-c-prio whitespace-nowrap px-4 py-2.5">
+            <span class="ark-prio {% if t.priority == 'Alta' %}ark-prio-pill-high{% elif t.priority == 'Média' %}ark-prio-pill-mid{% else %}ark-prio-pill-low{% endif %}">{{ t.priority }}</span>
           </td>
-          <td class="px-5 py-4 whitespace-nowrap">
-            <div class="font-mono text-xs font-semibold text-slate-800">{{ t.open_duration_display }}</div>
-            <div class="text-[10px] text-slate-400">{% if t.is_closed %}Do contato ao encerramento{% else %}Desde o contato{% endif %}</div>
+          <td class="ark-c-age hidden whitespace-nowrap px-4 py-2.5 md:table-cell">
+            <div class="font-mono text-[13px] font-medium text-slate-800">{{ t.open_duration_display }}</div>
+            {% if t.is_closed %}<div class="text-[11px] text-slate-500">até o encerramento</div>{% endif %}
           </td>
-          <td class="px-5 py-4 whitespace-nowrap">
-            <span class="inline-block max-w-[14rem] truncate rounded-full px-2.5 py-1 text-xs font-semibold {% if t.status_badge_kind == 'open' %}bg-sky-50 text-sky-700 border border-sky-200{% elif t.status_badge_kind == 'done' %}bg-emerald-50 text-emerald-700 border border-emerald-200{% elif t.status_badge_kind == 'canceled' %}bg-rose-50 text-rose-700 border border-rose-200{% else %}bg-amber-50 text-amber-700 border border-amber-200{% endif %}" title="{{ t.status }}">
+          <td class="ark-c-status whitespace-nowrap px-4 py-2.5 sm:pr-5">
+            <span class="inline-block max-w-[10rem] truncate rounded-full 2xl:max-w-[14rem] px-2.5 py-0.5 text-xs font-semibold ring-1 ring-inset {% if t.status_badge_kind == 'open' %}bg-sky-50 text-sky-700 ring-sky-200{% elif t.status_badge_kind == 'done' %}bg-emerald-50 text-emerald-700 ring-emerald-200{% elif t.status_badge_kind == 'canceled' %}bg-rose-50 text-rose-700 ring-rose-200{% else %}bg-amber-50 text-amber-800 ring-amber-200{% endif %}" title="{{ t.status }}">
               {{ t.status }}
             </span>
           </td>
@@ -98,7 +100,7 @@
   </div>
 
   {% if page_obj.paginator.num_pages > 1 %}
-  <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-6 py-3 text-xs text-slate-600">
+  <div class="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs text-slate-600 sm:px-5">
     <span>
       Página <strong>{{ page_obj.number }}</strong> de <strong>{{ page_obj.paginator.num_pages }}</strong>
       ({{ tickets_total_filtered }} chamado(s))
@@ -110,7 +112,7 @@
         hx-get="{% url 'tickets:ticket_list' %}?page={{ page_obj.previous_page_number }}{% if filter_querystring %}&{{ filter_querystring }}{% endif %}"
         hx-target="#ticketsListContainer"
         hx-swap="innerHTML"
-        class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 transition"
+        class="ark-btn-secondary !py-1.5 text-xs"
       >
         Anterior
       </button>
@@ -121,7 +123,7 @@
         hx-get="{% url 'tickets:ticket_list' %}?page={{ page_obj.next_page_number }}{% if filter_querystring %}&{{ filter_querystring }}{% endif %}"
         hx-target="#ticketsListContainer"
         hx-swap="innerHTML"
-        class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-100 transition"
+        class="ark-btn-secondary !py-1.5 text-xs"
       >
         Próxima
       </button>
@@ -131,14 +133,27 @@
   {% endif %}
 
   {% else %}
-  <div class="py-16 text-center px-4">
-    <div class="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-      <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+  <div class="px-4 py-14 text-center">
+    <div class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+      <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
       </svg>
     </div>
-    <p class="text-sm font-medium text-slate-700">Nenhum chamado encontrado</p>
-    <p class="mt-1 text-xs text-slate-400">Ajuste os filtros de busca ou abra um novo chamado.</p>
+    <p class="text-sm font-medium text-slate-800">Nenhum chamado com esses filtros</p>
+    <p class="mt-1 text-sm text-slate-500">Limpe a busca e os filtros, ou abra um chamado novo.</p>
+    <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+      <button type="button" data-ark-clear-filters class="ark-btn-secondary">Limpar filtros</button>
+      <button
+        type="button"
+        data-ark-new-ticket
+        hx-get="{% url 'tickets:new_ticket_modal' %}"
+        hx-target="#newTicketModalContainer"
+        hx-swap="innerHTML"
+        class="ark-btn-primary"
+      >
+        Abrir chamado
+      </button>
+    </div>
   </div>
   {% endif %}
 </section>

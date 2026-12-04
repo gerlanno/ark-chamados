@@ -1,248 +1,252 @@
-<div id="newTicketModal" class="fixed inset-0 z-40 flex items-center justify-center modal-backdrop p-4 overflow-y-auto">
-  <div class="w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden my-auto">
-    <div class="flex items-center justify-between border-b border-slate-200 px-6 py-4">
+<div id="newTicketModal" class="fixed inset-0 z-40 flex items-center justify-center modal-backdrop p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="newTicketModalTitle">
+  <div class="ark-modal-panel my-auto flex max-h-[94vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-pop">
+    <div class="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 px-5 py-4 sm:px-6">
       <div>
-        <h3 class="text-base font-bold text-slate-900">Abrir Novo Chamado</h3>
-        <p class="text-xs text-slate-500">Protocolo gerado automaticamente no padrão ARK-DDMMAAAA-XXXXX</p>
+        <h3 id="newTicketModalTitle" class="text-base font-semibold text-slate-900 sm:text-lg">Novo chamado</h3>
+        <p class="mt-0.5 text-sm text-slate-500">O protocolo (ARK-DDMMAAAA-XXXXX) é gerado ao registrar. <span class="whitespace-nowrap">* obrigatório</span></p>
       </div>
       <button
         type="button"
         data-close-modal="newTicketModalContainer"
-        class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+        class="-mr-1.5 rounded-md p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+        aria-label="Fechar sem registrar"
+        title="Fechar sem registrar (Esc)"
       >
-        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
           <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
         </svg>
       </button>
     </div>
 
     <form
+      id="newTicketForm"
       hx-post="{% url 'tickets:ticket_create' %}"
       hx-target="#detailModalContainer"
       hx-swap="innerHTML"
       hx-disabled-elt="find button[type='submit']"
       hx-sync="this:drop"
       hx-disinherit="hx-disabled-elt hx-sync"
-      class="p-6 space-y-4 max-h-[82vh] overflow-y-auto custom-scroll"
+      class="flex min-h-0 flex-1 flex-col"
     >
       {% csrf_token %}
 
-      {% if form.errors %}
-      <div class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700 space-y-1">
-        <p class="font-semibold">Verifique os campos obrigatórios abaixo:</p>
-        {% for field, errs in form.errors.items %}
-          {% for err in errs %}
-          <p>• {{ err }}</p>
+      <div class="min-h-0 flex-1 space-y-6 overflow-y-auto custom-scroll px-5 py-5 sm:px-6">
+        {% if form.errors %}
+        <div class="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 space-y-1" role="alert">
+          <p class="font-semibold">Verifique os campos obrigatórios abaixo:</p>
+          {% for field, errs in form.errors.items %}
+            {% for err in errs %}
+            <p>• {{ err }}</p>
+            {% endfor %}
           {% endfor %}
-        {% endfor %}
-      </div>
-      {% endif %}
-
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div>
-          <label for="ticketClientCode" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-            Código Cliente *
-          </label>
-          <input
-            id="ticketClientCode"
-            name="client_code"
-            type="text"
-            required
-            autofocus
-            value="{{ form_data.client_code|default:'' }}"
-            placeholder="Ex: CLI-1045"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-          />
         </div>
+        {% endif %}
 
-        <div>
-          <label for="ticketDesignator" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-            Designador *
-          </label>
-          <input
-            id="ticketDesignator"
-            name="designator"
-            type="text"
-            required
-            value="{{ form_data.designator|default:'' }}"
-            placeholder="Ex: DES-00981"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-          />
-        </div>
+        <fieldset class="space-y-3">
+          <legend class="ark-section-title">Cliente e contato</legend>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label for="ticketClientCode" class="ark-label">Código cliente *</label>
+              <input
+                id="ticketClientCode"
+                name="client_code"
+                type="text"
+                required
+                autofocus
+                autocomplete="off"
+                value="{{ form_data.client_code|default:'' }}"
+                placeholder="CLI-1045"
+                class="ark-input w-full"
+              />
+            </div>
 
-        <div>
-          <label for="ticketBdesk" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-            Ticket Bdesk <span class="font-normal text-slate-400 lowercase">(opcional)</span>
-          </label>
-          <input
-            id="ticketBdesk"
-            name="bdesk_ticket"
-            type="text"
-            value="{{ form_data.bdesk_ticket|default:'' }}"
-            placeholder="Ex: BDK-20489"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-          />
-        </div>
-      </div>
+            <div>
+              <label for="ticketDesignator" class="ark-label">Designador *</label>
+              <input
+                id="ticketDesignator"
+                name="designator"
+                type="text"
+                required
+                autocomplete="off"
+                value="{{ form_data.designator|default:'' }}"
+                placeholder="DES-00981"
+                class="ark-input w-full"
+              />
+            </div>
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div>
-          <label for="ticketEmail" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-            E-mail *
-          </label>
-          <input
-            id="ticketEmail"
-            name="contact_email"
-            type="email"
-            required
-            value="{{ form_data.contact_email|default:'' }}"
-            placeholder="contato@cliente.com.br"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-          />
-        </div>
+            <div>
+              <label for="ticketBdesk" class="ark-label">Ticket Bdesk <span class="font-normal text-slate-500">(opcional)</span></label>
+              <input
+                id="ticketBdesk"
+                name="bdesk_ticket"
+                type="text"
+                autocomplete="off"
+                value="{{ form_data.bdesk_ticket|default:'' }}"
+                placeholder="BDK-20489"
+                class="ark-input w-full"
+              />
+            </div>
+          </div>
 
-        <div>
-          <label for="ticketContact" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-            Contato *
-          </label>
-          <input
-            id="ticketContact"
-            name="contact_info"
-            type="text"
-            required
-            value="{{ form_data.contact_info|default:'' }}"
-            placeholder="Nome ou telefone do contato"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-          />
-        </div>
-      </div>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label for="ticketContact" class="ark-label">Contato *</label>
+              <input
+                id="ticketContact"
+                name="contact_info"
+                type="text"
+                required
+                value="{{ form_data.contact_info|default:'' }}"
+                placeholder="Nome e telefone"
+                class="ark-input w-full"
+              />
+            </div>
 
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div>
-          <label for="ticketSolverDept" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-            Departamento Solucionador *
-          </label>
-          <select
-            id="ticketSolverDept"
-            name="solver_department"
-            required
-            hx-get="{% url 'tickets:opening_classifications_partial' %}"
-            hx-target="#ticketClassification"
-            hx-swap="innerHTML"
-            hx-trigger="change"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-          >
-            <option value="">Selecione um departamento...</option>
-            {% for dept in departments %}
-            <option value="{{ dept.id }}" {% if form_data.solver_department == dept.id|stringformat:'s' %}selected{% endif %}>
-              {{ dept.name }}
-            </option>
-            {% endfor %}
-          </select>
-        </div>
+            <div>
+              <label for="ticketEmail" class="ark-label">E-mail *</label>
+              <input
+                id="ticketEmail"
+                name="contact_email"
+                type="email"
+                required
+                value="{{ form_data.contact_email|default:'' }}"
+                placeholder="contato@cliente.com.br"
+                class="ark-input w-full"
+              />
+            </div>
 
-        <div>
-          <label for="ticketClassification" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-            Classificação *
-          </label>
-          <select
-            id="ticketClassification"
-            name="classification"
-            required
-            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-          >
-            {% if opening_options %}
-              <option value="">Selecione a classificação...</option>
-              {% for opt in opening_options %}
-              <option value="{{ opt }}" {% if form_data.classification == opt %}selected{% endif %}>{{ opt }}</option>
+            <div>
+              <label for="ticketContactAt" class="ark-label">Data/hora do contato *</label>
+              <input
+                id="ticketContactAt"
+                name="contact_at"
+                type="datetime-local"
+                required
+                value="{{ contact_at_default }}"
+                max="{{ contact_at_max }}"
+                aria-describedby="ticketContactAtHint"
+                class="ark-input w-full"
+              />
+            </div>
+          </div>
+          <p id="ticketContactAtHint" class="text-xs text-slate-500">
+            Hora em que o cliente fez contato. Se estiver registrando depois, ajuste para a hora real: o tempo em aberto (SLA) conta a partir daqui.
+          </p>
+        </fieldset>
+
+        <fieldset class="space-y-3">
+          <legend class="ark-section-title">Encaminhamento</legend>
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label for="ticketSolverDept" class="ark-label">Departamento solucionador *</label>
+              <select
+                id="ticketSolverDept"
+                name="solver_department"
+                required
+                hx-get="{% url 'tickets:opening_classifications_partial' %}"
+                hx-target="#ticketClassification"
+                hx-swap="innerHTML"
+                hx-trigger="change"
+                class="ark-input w-full"
+              >
+                <option value="">Selecione o departamento</option>
+                {% for dept in departments %}
+                <option value="{{ dept.id }}" {% if form_data.solver_department == dept.id|stringformat:'s' %}selected{% endif %}>
+                  {{ dept.name }}
+                </option>
+                {% endfor %}
+              </select>
+            </div>
+
+            <div>
+              <label for="ticketClassification" class="ark-label">Classificação *</label>
+              <select
+                id="ticketClassification"
+                name="classification"
+                required
+                class="ark-input w-full"
+              >
+                {% if opening_options %}
+                  <option value="">Selecione a classificação</option>
+                  {% for opt in opening_options %}
+                  <option value="{{ opt }}" {% if form_data.classification == opt %}selected{% endif %}>{{ opt }}</option>
+                  {% endfor %}
+                {% else %}
+                  <option value="">Escolha antes o departamento</option>
+                {% endif %}
+              </select>
+            </div>
+          </div>
+
+          <div role="radiogroup" aria-labelledby="ticketPriorityLabel">
+            <span id="ticketPriorityLabel" class="ark-label">Prioridade *</span>
+            <div class="ark-segmented">
+              {% for val, label in priorities %}
+              <label class="ark-segment {% if val == 'Alta' %}ark-segment-high{% elif val == 'Média' %}ark-segment-mid{% else %}ark-segment-low{% endif %}">
+                <input
+                  type="radio"
+                  name="priority"
+                  value="{{ val }}"
+                  class="sr-only"
+                  {% if form_data.priority == val or not form_data and val == 'Média' %}checked{% endif %}
+                />
+                <span class="ark-segment-dot" aria-hidden="true"></span>
+                <span>{{ label }}</span>
+              </label>
               {% endfor %}
-            {% else %}
-              <option value="">Selecione primeiro o departamento...</option>
-            {% endif %}
-          </select>
-        </div>
+            </div>
+          </div>
+        </fieldset>
 
-        <div>
-          <label for="ticketPriority" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-            Prioridade *
-          </label>
-          <select
-            id="ticketPriority"
-            name="priority"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
+        <fieldset class="space-y-3">
+          <legend class="ark-section-title">Relato</legend>
+          <div>
+            <label for="ticketSubject" class="ark-label">Assunto *</label>
+            <input
+              id="ticketSubject"
+              name="subject"
+              type="text"
+              required
+              value="{{ form_data.subject|default:'' }}"
+              placeholder="Ex.: Queda do link dedicado desde 14h"
+              class="ark-input w-full"
+            />
+          </div>
+
+          <div>
+            <label for="ticketDescription" class="ark-label">Descrição *</label>
+            <textarea
+              id="ticketDescription"
+              name="description"
+              rows="5"
+              required
+              placeholder="O que o cliente relatou, testes já feitos, janela de atendimento..."
+              class="ark-input w-full resize-y"
+            >{{ form_data.description|default:'' }}</textarea>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-slate-50 px-5 py-3 sm:px-6">
+        <span class="hidden text-xs text-slate-500 sm:inline">
+          <kbd class="rounded border border-slate-300 bg-white px-1 font-mono text-[11px]">Ctrl</kbd> + <kbd class="rounded border border-slate-300 bg-white px-1 font-mono text-[11px]">Enter</kbd> registra
+        </span>
+        <div class="flex flex-1 items-center justify-end gap-2 sm:flex-none">
+          <button
+            type="button"
+            data-close-modal="newTicketModalContainer"
+            class="ark-btn-secondary"
           >
-            {% for val, label in priorities %}
-            <option value="{{ val }}" {% if form_data.priority == val or not form_data and val == 'Média' %}selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </select>
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            class="ark-btn-primary disabled:cursor-wait disabled:opacity-60"
+          >
+            <span class="ark-submit-idle">Registrar chamado</span>
+            <span class="ark-submit-busy">Registrando...</span>
+          </button>
         </div>
-      </div>
-
-      <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div>
-          <label for="ticketContactAt" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-            Data/hora do contato *
-          </label>
-          <input
-            id="ticketContactAt"
-            name="contact_at"
-            type="datetime-local"
-            required
-            value="{{ contact_at_default }}"
-            max="{{ contact_at_max }}"
-            class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-          />
-        </div>
-        <p class="sm:col-span-2 self-end pb-2 text-xs text-slate-500">
-          Quando o cliente fez o contato. Se o chamado for registrado depois, ajuste para a hora real:
-          o tempo em aberto (SLA) conta a partir daqui.
-        </p>
-      </div>
-
-      <div>
-        <label for="ticketSubject" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-          Assunto *
-        </label>
-        <input
-          id="ticketSubject"
-          name="subject"
-          type="text"
-          required
-          value="{{ form_data.subject|default:'' }}"
-          placeholder="Resumo do chamado"
-          class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-        />
-      </div>
-
-      <div>
-        <label for="ticketDescription" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1.5">
-          Descrição *
-        </label>
-        <textarea
-          id="ticketDescription"
-          name="description"
-          rows="4"
-          required
-          placeholder="Descreva os detalhes do chamado..."
-          class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/20"
-        >{{ form_data.description|default:'' }}</textarea>
-      </div>
-
-      <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
-        <button
-          type="button"
-          data-close-modal="newTicketModalContainer"
-          class="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-        >
-          Cancelar
-        </button>
-        <button
-          type="submit"
-          class="rounded-xl bg-brand-600 px-5 py-2 text-sm font-semibold text-white hover:bg-brand-700 shadow-sm disabled:opacity-60 disabled:cursor-wait"
-        >
-          <span class="ark-submit-idle">Registrar Chamado</span>
-          <span class="ark-submit-busy">Registrando...</span>
-        </button>
       </div>
     </form>
   </div>

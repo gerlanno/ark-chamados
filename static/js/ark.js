@@ -712,7 +712,7 @@
         return;
       }
 
-      if (e.target.closest('#clearFiltersBtn')) {
+      if (e.target.closest('#clearFiltersBtn, [data-ark-clear-filters]')) {
         const form = document.getElementById('filtersForm');
         if (!form) return;
         ['searchInput', 'dateFromFilter', 'dateToFilter'].forEach((id) => {
@@ -972,6 +972,12 @@
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
 
+      // Menu lateral aberto como drawer (celular/tablet): o Esc fecha só ele.
+      if (document.documentElement.classList.contains('ark-sb-open')) {
+        setDrawerOpen(false);
+        return;
+      }
+
       const lightbox = document.getElementById('imageLightboxModal');
       if (lightbox && !lightbox.classList.contains('hidden')) {
         closeImageLightbox();
@@ -1023,12 +1029,212 @@
     });
   }
 
+  /* ---------- Layout: sidebar retrátil (desktop) e drawer (celular/tablet) ---------- */
+
+  const SIDEBAR_KEY = 'ARK_sidebar_v1';
+  const MORE_FILTERS_KEY = 'ARK_more_filters_v1';
+  const DESKTOP_MQ = window.matchMedia ? window.matchMedia('(min-width: 1024px)') : null;
+
+  function isDesktopLayout() {
+    return DESKTOP_MQ ? DESKTOP_MQ.matches : true;
+  }
+
+  function syncCollapseButton() {
+    const btn = document.getElementById('sidebarCollapseBtn');
+    if (!btn) return;
+    const collapsed = document.documentElement.classList.contains('ark-sb-collapsed');
+    btn.setAttribute('aria-expanded', String(!collapsed));
+    btn.title = collapsed ? 'Expandir menu' : 'Recolher menu';
+    const label = btn.querySelector('.ark-sb-label');
+    if (label) label.textContent = collapsed ? 'Expandir menu' : 'Recolher menu';
+  }
+
+  function setDrawerOpen(open) {
+    const root = document.documentElement;
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const openBtn = document.getElementById('sidebarOpenBtn');
+    root.classList.toggle('ark-sb-open', open);
+    if (backdrop) backdrop.hidden = !open;
+    if (openBtn) openBtn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      const first = document.querySelector('#appSidebar #openNewTicketBtn');
+      if (first) first.focus();
+    } else if (openBtn && document.activeElement && document.activeElement.closest('#appSidebar')) {
+      openBtn.focus();
+    }
+  }
+
+  function initSidebar() {
+    const sidebar = document.getElementById('appSidebar');
+    if (!sidebar || sidebar.dataset.arkBound) return;
+    sidebar.dataset.arkBound = '1';
+
+    syncCollapseButton();
+
+    const collapseBtn = document.getElementById('sidebarCollapseBtn');
+    if (collapseBtn) {
+      collapseBtn.addEventListener('click', () => {
+        const collapsed = document.documentElement.classList.toggle('ark-sb-collapsed');
+        try {
+          localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded');
+        } catch (e) {}
+        syncCollapseButton();
+      });
+    }
+
+    const openBtn = document.getElementById('sidebarOpenBtn');
+    if (openBtn) openBtn.addEventListener('click', () => setDrawerOpen(true));
+    const closeBtn = document.getElementById('sidebarCloseBtn');
+    if (closeBtn) closeBtn.addEventListener('click', () => setDrawerOpen(false));
+    const backdrop = document.getElementById('sidebarBackdrop');
+    if (backdrop) backdrop.addEventListener('click', () => setDrawerOpen(false));
+
+    // No drawer, escolher um item (abre um modal) fecha o menu.
+    sidebar.addEventListener('click', (e) => {
+      if (isDesktopLayout()) return;
+      if (e.target.closest('.ark-sb-item:not(#themeToggleBtn), #openNewTicketBtn')) {
+        setDrawerOpen(false);
+      }
+    });
+
+    if (DESKTOP_MQ && DESKTOP_MQ.addEventListener) {
+      DESKTOP_MQ.addEventListener('change', (ev) => {
+        if (ev.matches) setDrawerOpen(false);
+      });
+    }
+  }
+
+  /* ---------- Filtros: painel "Mais filtros", contador e KPI ativo ---------- */
+
+  function countSecondaryFilters() {
+    const panel = document.getElementById('moreFiltersPanel');
+    if (!panel) return 0;
+    let count = 0;
+    panel.querySelectorAll('.ark-multi').forEach((root) => {
+      if (root.querySelector('input[type="checkbox"]:checked')) count += 1;
+    });
+    const bdesk = document.getElementById('bdeskFilter');
+    if (bdesk && bdesk.value && bdesk.value !== 'ALL') count += 1;
+    ['dateFromFilter', 'dateToFilter'].forEach((id) => {
+      const inp = document.getElementById(id);
+      if (inp && inp.value) count += 1;
+    });
+    return count;
+  }
+
+  function setMoreFiltersOpen(open, persist) {
+    const panel = document.getElementById('moreFiltersPanel');
+    const btn = document.getElementById('moreFiltersBtn');
+    if (!panel || !btn) return;
+    panel.classList.toggle('hidden', !open);
+    panel.classList.toggle('grid', open);
+    btn.setAttribute('aria-expanded', String(open));
+    if (persist) {
+      try {
+        localStorage.setItem(MORE_FILTERS_KEY, open ? 'open' : 'closed');
+      } catch (e) {}
+    }
+  }
+
+  function syncFilterIndicators() {
+    const badge = document.getElementById('moreFiltersCount');
+    if (badge) {
+      const n = countSecondaryFilters();
+      badge.textContent = n ? String(n) : '';
+      badge.classList.toggle('hidden', !n);
+      badge.setAttribute('aria-label', n ? `${n} filtro(s) ativo(s)` : '');
+    }
+
+    // KPI que corresponde ao filtro de status atual fica marcado.
+    const statusMulti = document.querySelector('#filtersForm #statusFilter.ark-multi');
+    if (!statusMulti) return;
+    const checked = Array.from(statusMulti.querySelectorAll('input[type="checkbox"]:checked')).map((cb) => cb.value);
+    const current = checked.length === 0 ? 'ALL' : checked.length === 1 ? checked[0] : null;
+    document.querySelectorAll('.kpi-card[data-filter-status]').forEach((btn) => {
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('data-filter-status') === current));
+    });
+  }
+
+  function initFiltersPanel() {
+    const btn = document.getElementById('moreFiltersBtn');
+    if (!btn || btn.dataset.arkBound) return;
+    btn.dataset.arkBound = '1';
+
+    let open = false;
+    try {
+      open = localStorage.getItem(MORE_FILTERS_KEY) === 'open';
+    } catch (e) {}
+    // Filtro secundário ativo (ex.: veio da URL) nunca fica escondido.
+    if (countSecondaryFilters() > 0) open = true;
+    setMoreFiltersOpen(open, false);
+
+    btn.addEventListener('click', () => {
+      const panel = document.getElementById('moreFiltersPanel');
+      setMoreFiltersOpen(panel ? panel.classList.contains('hidden') : false, true);
+    });
+
+    const form = document.getElementById('filtersForm');
+    if (form) {
+      form.addEventListener('change', syncFilterIndicators);
+      form.addEventListener('filterReset', syncFilterIndicators);
+    }
+    document.body.addEventListener('htmx:afterSettle', syncFilterIndicators);
+    syncFilterIndicators();
+  }
+
+  /* ---------- Atalhos de teclado ---------- */
+
+  function isTypingTarget(el) {
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  }
+
+  function initShortcuts() {
+    document.addEventListener('keydown', (e) => {
+      // Ctrl/⌘ + Enter registra o novo chamado.
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        const form = e.target && e.target.closest ? e.target.closest('#newTicketForm') : null;
+        if (form) {
+          e.preventDefault();
+          if (typeof form.requestSubmit === 'function') form.requestSubmit();
+          else htmx.trigger(form, 'submit');
+        }
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      if (isTypingTarget(e.target) || isAnyModalOpen()) return;
+      if (document.querySelector('.ark-multi-panel:not(.hidden)')) return;
+
+      if (e.key === 'n' || e.key === 'N') {
+        const btn = document.getElementById('openNewTicketBtn');
+        if (btn) {
+          e.preventDefault();
+          setDrawerOpen(false);
+          btn.click();
+        }
+      } else if (e.key === '/') {
+        const search = document.getElementById('searchInput');
+        if (search) {
+          e.preventDefault();
+          search.focus();
+          search.select();
+        }
+      }
+    });
+  }
+
   document.addEventListener('DOMContentLoaded', () => {
     initThemeToggle();
     initStaticModals();
     initGlobalEvents();
     initMultiSelect();
     initQueueAutoRefresh();
+    initSidebar();
+    initFiltersPanel();
+    initShortcuts();
   });
 
   window.arkUI = {
