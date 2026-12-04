@@ -1,7 +1,7 @@
 # Integração Zabbix → ARK Chamados
 
-O alerta de **problema** do proativo abre um chamado no **SUPORTE GRC** (selo "Zabbix" na fila e no detalhe).
-O alerta de **recuperação** do mesmo evento só acrescenta uma nota de resolução no histórico; o chamado não é encerrado.
+O alerta de **problema** do proativo abre um chamado no **SUPORTE GRC**, com o selo "Zabbix" na fila e no detalhe: **bolinha vermelha com seta para baixo** enquanto o problema está ativo.
+O alerta de **recuperação** do mesmo evento acrescenta uma nota de resolução no histórico, grava a hora da normalização e troca o selo para **bolinha verde com seta para cima** (a hora aparece no tooltip). O chamado não é encerrado e o status não muda: o operador confere e encerra.
 
 - Versão do Zabbix em produção: **6.0.39**. O script `ark_media_type.js` usa só a API de webhook do **Zabbix 6.0** (`HttpRequest` com `addHeader`, `post` e `getStatus`, e `Zabbix.log`, em JavaScript ES5). Não use recursos do 6.2+ nem do 7.x.
 - Rota no ARK: `POST https://<endereço-do-ark>/api/integracoes/zabbix/` (com a barra no final).
@@ -102,9 +102,9 @@ Em **Administration → Media types → ARK → Test**:
 
 > **Atenção:** o teste com `event_value=1` cria um chamado **real**, visível para todos os operadores na fila. Use um assunto marcado, como `TESTE INTEGRAÇÃO – ignorar` (no `alert_subject`), e exclua o chamado de teste ao final.
 
-1. Preencha `ark_url`, `ark_token`, um `event_id` de teste (ex.: `999001`), `event_value=1`, `alert_subject` = `TESTE INTEGRAÇÃO – ignorar` e os demais campos com valores de exemplo (`event_date`/`event_time` com a data e hora atuais, no formato `AAAA.MM.DD` e `HH:MM:SS`) → **Test**. Esperado: `OK`, e o chamado aparece no ARK com o selo "Zabbix".
+1. Preencha `ark_url`, `ark_token`, um `event_id` de teste (ex.: `999001`), `event_value=1`, `alert_subject` = `TESTE INTEGRAÇÃO – ignorar` e os demais campos com valores de exemplo (`event_date`/`event_time` com a data e hora atuais, no formato `AAAA.MM.DD` e `HH:MM:SS`) → **Test**. Esperado: `OK`, e o chamado aparece no ARK com o selo "Zabbix" vermelho.
 2. Abra o chamado e confira que o **Contato** bate com a data/hora informadas em `event_date`/`event_time` (veja "fuso horário do Zabbix" acima).
-3. Repita com o **mesmo** `event_id` e `event_value=0`. Esperado: `OK`, e a nota de resolução aparece no histórico do chamado.
+3. Repita com o **mesmo** `event_id` e `event_value=0`. Esperado: `OK`, a nota de resolução aparece no histórico do chamado e o selo fica verde.
 4. Exclua o chamado de teste: um administrador abre o chamado → **Excluir Chamado (Admin)** (exclusão lógica; o chamado sai da fila e o registro fica no banco).
 
 Se der erro, o Test mostra o status HTTP e a resposta do ARK:

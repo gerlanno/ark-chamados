@@ -6,7 +6,10 @@ Sistema interno de gestão de chamados e auditoria construído com **Django 5 + 
 
 - **Acesso fechado por e-mail e senha** com perfis **Administrador** e **Usuário Comum** (sem auto-cadastro; administradores criam e desativam contas mantendo o histórico íntegro).
 - **Protocolo concorrente único** no formato `DDMMAAAA-XXXXX`, gerado atomicamente no SQLite sem duplicidade mesmo com múltiplos atendentes simultâneos.
-- **Fila completa com KPIs e filtros combinados**: busca textual, status, prioridade, departamento solucionador, classificação, responsável (`Atribuídos a mim`, `Não atribuídos`, usuário) e Ticket Bdesk.
+- **Fila completa com KPIs e filtros combinados**: busca textual, status, prioridade, departamento solucionador, classificação, responsável (`Atribuídos a mim`, `Não atribuídos`, usuário) e Ticket Bdesk. Status, prioridade, departamento, classificação e responsável aceitam vários valores ao mesmo tempo.
+- **Visão Geral** (gestores e administradores) com vários departamentos, status e tempo em aberto (>45min a >72h).
+- **Interface Navy responsiva** com menu lateral retrátil (drawer no celular), atalhos `N` (novo chamado), `/` (busca) e `Ctrl+Enter` (registrar). Modais não fecham ao clicar no fundo.
+- **Integração Zabbix**: o alerta de problema abre chamado no SUPORTE GRC e a recuperação anota a normalização. O selo mostra o estado: bolinha vermelha com seta para baixo (queda) ou verde com seta para cima (normalizado no monitoramento). Guia em [`docs/zabbix/README.md`](docs/zabbix/README.md).
 - **Regras rígidas de atendimento e auditoria imutável**:
   - Atribuição não altera o status automaticamente e exige confirmação.
   - Apenas o responsável atribuído altera o status ou inclui anotações (com até 4 imagens via seleção, arrastar/soltar ou `Ctrl+V`).
@@ -80,6 +83,7 @@ npm run build:assets
    - `ARK_ADMIN_EMAIL`: e-mail do administrador inicial
    - `ARK_ADMIN_NAME`: nome do administrador inicial
    - `ARK_ADMIN_PASSWORD`: senha forte inicial do administrador (**obrigatória na criação inicial em produção, mín. 8 caracteres**)
+   - `ARK_ZABBIX_TOKEN`: token da integração Zabbix (sem ele a rota `/api/integracoes/zabbix/` responde 503)
 5. Healthcheck configurado no `/healthz/` (porta **`8472`**).
 6. *(Opcional recomendado)* Crie uma **Scheduled Task** no Coolify executando diariamente:
    ```sh

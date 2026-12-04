@@ -13,7 +13,7 @@ Interface, mensagens de commit e documentação em **português**.
 ## Comandos (Windows)
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py test          # suíte completa (106 testes em 03/12/2026)
+.\.venv\Scripts\python.exe manage.py test          # suíte completa (110 testes em 04/12/2026)
 .\.venv\Scripts\python.exe manage.py runserver 8472
 npm run build:css                                  # após mudar classes Tailwind nos templates
 ```
@@ -30,13 +30,15 @@ npm run build:css                                  # após mudar classes Tailwin
 - Nunca colocar tokens (ARK_ZABBIX_TOKEN, token da API do Zabbix) em código, docs ou chat.
 - `git stash@{0}` "redesign-gemini (congelado)" fica intocado.
 - Regras de negócio do chamado (auditoria imutável, só o responsável altera status/anota, encerrado bloqueia tudo, nada é excluído fisicamente) estão no README e nos testes; não afrouxar.
+- Dados do chamado e Ticket Bdesk: só o responsável atribuído ou Admin altera (regra no serviço, não só na tela).
 - Modais **não fecham ao clicar no fundo** (perda do que foi digitado); fecham por X, Cancelar ou Esc.
 
 ## Integração Zabbix
 
 - Rota `POST /api/integracoes/zabbix/`, `Authorization: Bearer` contra `ARK_ZABBIX_TOKEN` (sem token → 503).
 - Lógica em `apps/tickets/zabbix.py`; view `zabbix_webhook_view` em `apps/tickets/views.py`.
-- Problema (`event_value=1`) cria chamado no SUPORTE GRC (dedup por `source` + `external_event_id`); recuperação (`0`) só adiciona nota, não encerra.
+- Problema (`event_value=1`) cria chamado no SUPORTE GRC (dedup por `source` + `external_event_id`); recuperação (`0`) adiciona nota e grava `monitoring_resolved_at`, sem mudar status nem encerrar.
+- Selo em `templates/tickets/partials/zabbix_badge.html` (vermelho ↓ queda / verde ↑ normalizado); ícone em SVG com tamanho inline para não depender do CSS.
 - Zabbix de produção é **6.0.39**: webhook em JavaScript ES5 (Duktape). Docs, mídia importável e script da API em `docs/zabbix/`.
 - Contexto completo e estado atual: `docs/HANDOFF.md`.
 

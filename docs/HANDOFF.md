@@ -1,6 +1,6 @@
-# Handoff — ARK Chamados (03/12/2026)
+# Handoff — ARK Chamados (atualizado em 04/12/2026)
 
-Estado do projeto ao fim da sessão de 03/12/2026. `main` em produção (Coolify), sincronizada com `origin/main`.
+Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy: commit `2ec7fa6` (04/12/2026). Suíte: 110 testes.
 
 ## O que foi entregue
 
@@ -10,12 +10,15 @@ Estado do projeto ao fim da sessão de 03/12/2026. `main` em produção (Coolify
   - departamento SUPORTE GRC, classificação INDISPONIBILIDADE;
   - código do cliente/designador/contato como "A IDENTIFICAR" (o operador identifica o cliente pelo host);
   - prioridade pela severidade (5/4 → Alta, 3 → Média, demais → Baixa);
-  - "Contato" = hora do evento (fuso America/Sao_Paulo); selo laranja "Zabbix" na fila e no detalhe;
+  - "Contato" = hora do evento (fuso America/Sao_Paulo);
   - criado pelo usuário de sistema `zabbix@ark.local` (inativo, escondido da tela de usuários).
-- A **recuperação** do mesmo `event_id` adiciona a nota "Problema resolvido pelo monitoramento em DD/MM/AAAA HH:MM:SS." Não encerra o chamado.
-- Reenvios não duplicam chamado nem nota.
-- Validado em produção: chamado real ARK-03122026-00007, horário do contato bateu com o evento.
-- Arquivos: `apps/tickets/zabbix.py`, `zabbix_webhook_view` em `apps/tickets/views.py`, migração `0006`, `docs/zabbix/` (README, `ark_media_type.js`, `ark_media_type.yaml` importável no Zabbix 6.0).
+- A **recuperação** do mesmo `event_id` adiciona a nota "Problema resolvido pelo monitoramento em DD/MM/AAAA HH:MM:SS." e grava `monitoring_resolved_at`. Não muda o status nem encerra o chamado.
+- **Selo de dois estados** (`templates/tickets/partials/zabbix_badge.html`), na fila e no detalhe:
+  - bolinha vermelha com seta para baixo: queda, ainda sem normalização;
+  - bolinha verde com seta para cima: normalizado no monitoramento (hora no tooltip; o operador confere e encerra).
+  - Migração `0007` criou o campo e preencheu os chamados que já tinham a nota de resolução.
+- Reenvios não duplicam chamado, nota nem a hora de normalização.
+- Arquivos: `apps/tickets/zabbix.py`, `zabbix_webhook_view` em `apps/tickets/views.py`, migrações `0006` e `0007`, `docs/zabbix/` (README, `ark_media_type.js`, `ark_media_type.yaml` importável no Zabbix 6.0).
 
 ### 2. Configuração no Zabbix (feita via API com `docs/zabbix/add_ark_operations.py`)
 
@@ -31,21 +34,32 @@ Estado do projeto ao fim da sessão de 03/12/2026. `main` em produção (Coolify
 - Visão Geral: vários departamentos, filtro de status e de tempo em aberto (>45min, >2h, >4h, >8h, >24h, >72h).
 - Spec e plano: `docs/superpowers/specs/2026-12-03-zabbix-e-filtros-multiplos-design.md` e `docs/superpowers/plans/2026-12-03-zabbix-e-filtros-multiplos.md`.
 
-### 4. Modais não fecham ao clicar fora
+### 4. Redesign Navy
 
-- Commit `4c81ad9`: clicar no fundo escuro não fecha mais nenhum modal (perdia-se o chamado em digitação). Fecham por X, Cancelar ou Esc.
+- Paleta Navy a partir do Radix Colors (indigo/slate), fonte IBM Plex, menu lateral retrátil (lembra a escolha; drawer no celular), fila com largura total e sem rolagem horizontal de 390 a 1920 px.
+- Novo chamado em blocos, prioridade em botões, atalhos `N`, `/` e `Ctrl+Enter`.
+- Detalhe do chamado mais largo, painel de atendimento mais estreito; ordem: dados do chamado → assunto/descrição → abas; na aba Anotações, as registradas vêm antes do formulário.
+- Crítica do operador, decisões e screenshots antes/depois: `docs/superpowers/specs/2026-12-03-redesign-navy-design.md`.
+
+### 5. Regras e correções
+
+- Modais não fecham ao clicar no fundo (perdia-se o chamado em digitação). Fecham por X, Cancelar ou Esc.
+- **Dados do chamado e Ticket Bdesk** só são alterados pelo responsável atribuído ou por um Admin (antes qualquer usuário alterava). Quem não é responsável vê o aviso "Atribua o chamado a você para editar os dados e o Bdesk."
+- **Estáticos com hash no nome** em produção (`CompressedManifestStaticFilesStorage`): depois de cada deploy o navegador busca o CSS/JS novo, sem Ctrl+F5. Referencie sempre com `{% static %}`.
 
 ## Pendências e lembretes
 
 - [ ] Criar a macro global `{$ZABBIX.URL}` no Zabbix (Administration → General → Macros) para o chamado trazer o link do evento.
 - [ ] Revogar o token da API do Zabbix usado pelo script (trafegou por HTTP).
 - [ ] Excluir (exclusão lógica, Admin) os chamados de teste ARK-03122026-00006 e 00007, se ainda não foi feito.
-- [ ] Acompanhar a primeira recuperação real virando nota no ARK; se não aparecer, ver o Action log do evento no Zabbix (Reports → Action log) e os logs do container.
 - [ ] Opcional: o **Esc** ainda fecha os modais e também descarta o que foi digitado; avaliar se deve pedir confirmação.
+- [ ] Opcional: filtro "Normalizados no Zabbix" na fila (o campo `monitoring_resolved_at` já existe).
+- [ ] Opcional: anotações registradas em ordem de conversa (hoje a mais recente fica no topo).
 - Quando a GMUD terminar e o Atrix sair, decidir se o `Email-Default` das ações é desligado (hoje ARK e Atrix recebem em paralelo).
 
 ## Como retomar
 
 1. Ler `CLAUDE.md` (regras e comandos) e este arquivo.
-2. `.\.venv\Scripts\python.exe manage.py test` deve passar (106 testes).
+2. `.\.venv\Scripts\python.exe manage.py test` deve passar (110 testes).
 3. Mudanças no Zabbix: sempre rodar o script sem `--apply` primeiro e conferir a simulação.
+4. Deploy com migração: o usuário faz backup do SQLite antes (`manage.py backup_sqlite`).
