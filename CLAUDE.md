@@ -13,7 +13,7 @@ Interface, mensagens de commit e documentação em **português**.
 ## Comandos (Windows)
 
 ```powershell
-.\.venv\Scripts\python.exe manage.py test          # suíte completa (137 testes em 14/12/2026)
+.\.venv\Scripts\python.exe manage.py test          # suíte completa (141 testes em 14/12/2026)
 .\.venv\Scripts\python.exe manage.py runserver 8472
 npm run build:css                                  # após mudar classes Tailwind nos templates
 ```

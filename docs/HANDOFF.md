@@ -1,6 +1,6 @@
 # Handoff — ARK Chamados (atualizado em 04/12/2026)
 
-Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy conhecido: commit `ca9e228` (04/12/2026), com o catálogo importado; `1db1a75` (ordem alfabética dos departamentos) enviado para o deploy. Suíte: 137 testes.
+Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy conhecido: commit `ca9e228` (04/12/2026), com o catálogo importado; `1db1a75` (ordem alfabética dos departamentos) enviado para o deploy. Suíte: 141 testes.
 
 ## O que foi entregue
 
@@ -61,6 +61,8 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 - Menu **Encerrar normalizados** (só Admin): `bulk_close_zabbix_tickets` em `apps/tickets/services.py`, tela em `partials/zabbix_bulk_close_modal.html`, rota `tickets/zabbix/encerrar-lote/`.
 - Só chamados de origem Zabbix, abertos e com `monitoring_resolved_at`. Cada chamado é uma transação; o evento de encerramento registra "Encerramento em lote".
 - Spec: `docs/superpowers/specs/2026-12-14-encerramento-em-lote-zabbix-design.md`.
+- Analítico **Encerrados em lote** (`/encerrados-em-lote/`): `build_bulk_closed_report` em `analytics.py`, identifica o lote pelo evento de encerramento (`metadata.in_batch`). Spec: `docs/superpowers/specs/2026-12-14-analitico-encerrados-em-lote-design.md`.
+- Na Visão Geral o SLA segue medido até o encerramento, então chamado encerrado em lote conta a espera; o analítico mostra a queda à parte.
 
 ### 7. Catálogo: 11 departamentos que faltavam
 
@@ -85,6 +87,6 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 ## Como retomar
 
 1. Ler `CLAUDE.md` (regras e comandos) e este arquivo.
-2. `.\.venv\Scripts\python.exe manage.py test` deve passar (137 testes).
+2. `.\.venv\Scripts\python.exe manage.py test` deve passar (141 testes).
 3. Mudanças no Zabbix: sempre rodar o script sem `--apply` primeiro e conferir a simulação.
 4. Deploy com migração: o usuário faz backup do SQLite antes (`manage.py backup_sqlite`).

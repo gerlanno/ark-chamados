@@ -4,7 +4,7 @@ from statistics import median
 from django.utils import timezone
 
 from .filters import _parse_iso_date, status_q
-from .models import Department, Ticket, format_duration_seconds
+from .models import Department, Ticket, TicketEvent, format_duration_seconds
 
 # Faixas de tempo em aberto (chave, rótulo, segundos). Comparação estrita (>).
 # O tempo é o mesmo da coluna "Tempo Aberto" da fila (Ticket.open_duration_seconds).
@@ -421,4 +421,61 @@ def build_overview_analytics(
         "top_classifications": top_classifications,
         "timeline": _timeline(tickets, now, parsed_from, parsed_to),
         "generated_at": now,
+    }
+
+
+def build_bulk_closed_report(
+    *, department_ids: list[int] | None = None, date_from: str = "", date_to: str = ""
+) -> dict:
+    """Analítico dos chamados encerrados em lote (identificados pelo evento de encerramento).
+
+    O período filtra a data de encerramento. "Queda" vai do contato à normalização informada pelo
+    monitoramento; "até encerrar" vai do contato ao encerramento e inclui a espera pelo lote.
+    """
+    qs = Ticket.objects.filter(
+        is_deleted=False,
+        events__event_type=TicketEvent.EventType.CLOSED,
+        events__metadata__in_batch=True,
+    ).select_related("solver_department", "closure_classification", "closed_by")
+    if department_ids:
+        qs = qs.filter(solver_department_id__in=department_ids)
+    parsed_from = _parse_iso_date(date_from)
+    if parsed_from:
+        qs = qs.filter(closed_at__date__gte=parsed_from)
+    parsed_to = _parse_iso_date(date_to)
+    if parsed_to:
+        qs = qs.filter(closed_at__date__lte=parsed_to)
+
+    rows = []
+    outages: list[float] = []
+    departments: dict[str, int] = {}
+    classifications: dict[str, int] = {}
+    for t in qs.order_by("-closed_at", "-id"):
+        outage = max(0.0, (t.normalization_at - t.contact_at).total_seconds())
+        outages.append(outage)
+        closure = t.closure_classification.name if t.closure_classification else "Não informada"
+        departments[t.solver_department.name] = departments.get(t.solver_department.name, 0) + 1
+        classifications[closure] = classifications.get(closure, 0) + 1
+        rows.append(
+            {
+                "ticket": t,
+                "closure": closure,
+                "outage": format_duration_seconds(outage),
+                "to_close": format_duration_seconds((t.closed_at - t.contact_at).total_seconds()),
+            }
+        )
+
+    def _ranked(counts: dict[str, int]) -> list[dict]:
+        return [{"name": n, "count": c} for n, c in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))]
+
+    return {
+        "rows": rows,
+        "total": len(rows),
+        "median_outage": format_duration_seconds(median(outages)) if outages else "—",
+        "avg_outage": format_duration_seconds(sum(outages) / len(outages)) if outages else "—",
+        "max_outage": format_duration_seconds(max(outages)) if outages else "—",
+        "department_rows": _ranked(departments),
+        "classification_rows": _ranked(classifications),
+        "date_from": date_from,
+        "date_to": date_to,
     }

@@ -1,0 +1,104 @@
+{% with r=report %}
+<section class="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="Resumo">
+  <div class="ark-stat">
+    <span class="ark-stat-label">Encerrados em lote</span>
+    <span class="ark-stat-value">{{ r.total }}</span>
+    <span class="ark-stat-sub">no recorte</span>
+  </div>
+  <div class="ark-stat">
+    <span class="ark-stat-label">Queda mediana</span>
+    <span class="ark-stat-value">{{ r.median_outage }}</span>
+    <span class="ark-stat-sub">do contato à normalização</span>
+  </div>
+  <div class="ark-stat">
+    <span class="ark-stat-label">Queda média</span>
+    <span class="ark-stat-value">{{ r.avg_outage }}</span>
+    <span class="ark-stat-sub">do contato à normalização</span>
+  </div>
+  <div class="ark-stat">
+    <span class="ark-stat-label">Maior queda</span>
+    <span class="ark-stat-value">{{ r.max_outage }}</span>
+    <span class="ark-stat-sub">do contato à normalização</span>
+  </div>
+</section>
+
+{% if r.total %}
+<section class="grid grid-cols-1 gap-4 xl:grid-cols-2">
+  <div class="ark-card overflow-x-auto">
+    <h2 class="ark-card-title">Por departamento</h2>
+    <table class="mt-2 min-w-full divide-y divide-slate-100 text-xs">
+      <tbody class="divide-y divide-slate-100 text-slate-700">
+        {% for row in r.department_rows %}
+        <tr><td class="py-1.5 pr-3">{{ row.name }}</td><td class="py-1.5 text-right font-semibold tabular-nums">{{ row.count }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="ark-card overflow-x-auto">
+    <h2 class="ark-card-title">Por classificação de encerramento</h2>
+    <table class="mt-2 min-w-full divide-y divide-slate-100 text-xs">
+      <tbody class="divide-y divide-slate-100 text-slate-700">
+        {% for row in r.classification_rows %}
+        <tr><td class="py-1.5 pr-3">{{ row.name }}</td><td class="py-1.5 text-right font-semibold tabular-nums">{{ row.count }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="ark-card">
+  <div class="ark-card-head">
+    <div>
+      <h2 class="ark-card-title">Chamado a chamado</h2>
+      <p class="ark-card-sub">"Queda" vai até a normalização informada pelo Zabbix; "Até encerrar" inclui a espera pelo encerramento em lote.</p>
+    </div>
+    {% if request.user.is_admin and r.total %}
+    <a href="{% url 'tickets:bulk_closed_csv' %}{% if query_string %}?{{ query_string }}{% endif %}" class="shrink-0 rounded-lg bg-brand-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-700">Baixar CSV</a>
+    {% endif %}
+  </div>
+  {% if r.rows %}
+  <div class="overflow-x-auto rounded-lg border border-slate-200">
+    <table class="min-w-full divide-y divide-slate-200 text-left text-xs">
+      <thead class="bg-slate-50 font-semibold text-slate-600">
+        <tr>
+          <th class="px-3 py-2">Protocolo</th>
+          <th class="px-3 py-2">Designador</th>
+          <th class="px-3 py-2">Departamento</th>
+          <th class="px-3 py-2">Contato</th>
+          <th class="px-3 py-2">Normalizou</th>
+          <th class="px-3 py-2 text-right">Queda</th>
+          <th class="px-3 py-2">Encerrado em</th>
+          <th class="px-3 py-2 text-right">Até encerrar</th>
+          <th class="px-3 py-2">Por</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-slate-100 tabular-nums text-slate-700">
+        {% for row in r.rows %}
+        <tr
+          hx-get="{% url 'tickets:ticket_detail' row.ticket.id %}"
+          hx-target="#detailModalContainer"
+          hx-swap="innerHTML"
+          hx-trigger="click, keyup[key=='Enter']"
+          tabindex="0"
+          class="cursor-pointer hover:bg-slate-50 focus-visible:bg-slate-100"
+        >
+          <td class="whitespace-nowrap px-3 py-2 font-semibold text-brand-700">{{ row.ticket.protocol }}</td>
+          <td class="px-3 py-2">{{ row.ticket.designator }}</td>
+          <td class="px-3 py-2">{{ row.ticket.solver_department.name }}</td>
+          <td class="whitespace-nowrap px-3 py-2">{{ row.ticket.contact_at|date:"d/m/Y H:i" }}</td>
+          <td class="whitespace-nowrap px-3 py-2">{{ row.ticket.normalization_at|date:"d/m/Y H:i" }}</td>
+          <td class="whitespace-nowrap px-3 py-2 text-right font-semibold">{{ row.outage }}</td>
+          <td class="whitespace-nowrap px-3 py-2">{{ row.ticket.closed_at|date:"d/m/Y H:i" }}</td>
+          <td class="whitespace-nowrap px-3 py-2 text-right">{{ row.to_close }}</td>
+          <td class="px-3 py-2">{{ row.ticket.closed_by.name }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="ark-empty">Nenhum chamado encerrado em lote no recorte.</p>
+  {% endif %}
+</section>
+{% endwith %}

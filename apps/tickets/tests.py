@@ -37,6 +37,7 @@ from .services import (
     add_system_note,
     add_ticket_note,
     assign_ticket_to_user,
+    bulk_close_zabbix_tickets,
     change_ticket_status,
     close_ticket,
     create_ticket,
@@ -2552,3 +2553,83 @@ class ZabbixBulkCloseTests(TestCase):
         self.assertEqual(self._post(self.normalized).status_code, 403)
         self.normalized.refresh_from_db()
         self.assertFalse(self.normalized.is_closed)
+
+
+class BulkClosedReportTests(TestCase):
+    """Tela "Encerrados em lote": só o que o lote encerrou, com a queda separada do encerramento."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(email="adm.rel@ark.com", name="Admin Rel", password="admin123")
+        self.common = User.objects.create_user(email="comum.rel@ark.com", name="Comum Rel", password="user123")
+        self.manager = User.objects.create_user(
+            email="gestor.rel@ark.com", name="Gestor Rel", password="user123", role=User.Role.MANAGER
+        )
+        self.dept = Department.objects.get(name="SUPORTE GRC")
+        self.closure = ClosureClassification.objects.filter(department=self.dept, name="NORMALIZADO SEM INTERVENCAO").get()
+        self.batch = self._create("DES-LOTE")
+        self.single = self._create("DES-AVULSO")
+        bulk_close_zabbix_tickets(
+            actor=self.admin, ticket_ids=[self.batch.id], classifications={self.dept.id: self.closure}
+        )
+        assign_ticket_to_user(ticket=self.single, actor=self.admin)
+        close_ticket(
+            ticket=self.single, actor=self.admin, normalization_at=timezone.now(), closure_classification=self.closure
+        )
+        self.url = reverse("tickets:bulk_closed")
+        self.csv_url = reverse("tickets:bulk_closed_csv")
+
+    def _create(self, designator):
+        ticket = create_ticket(
+            actor=self.common,
+            client_code="CLI-R",
+            designator=designator,
+            bdesk_ticket="",
+            contact_email="r@cliente.com",
+            contact_info="Contato",
+            solver_department=self.dept,
+            classification=get_allowed_opening_classifications(self.dept)[0],
+            priority=Ticket.Priority.MEDIUM,
+            subject="Relatório",
+            description="Teste.",
+        )
+        contact = timezone.now() - timedelta(days=2)
+        Ticket.objects.filter(pk=ticket.pk).update(
+            source=Ticket.Source.ZABBIX, contact_at=contact, monitoring_resolved_at=contact + timedelta(minutes=20)
+        )
+        ticket.refresh_from_db()
+        return ticket
+
+    def test_lists_only_batch_closed_with_outage_apart_from_closing_time(self):
+        self.client.force_login(self.manager)
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 200)
+        report = response.context["report"]
+        self.assertEqual([r["ticket"].pk for r in report["rows"]], [self.batch.pk])
+        self.assertEqual(report["rows"][0]["outage"], "20m")
+        self.assertEqual(report["rows"][0]["to_close"], "2d 0h")
+        self.assertEqual(report["median_outage"], "20m")
+        self.assertEqual(report["department_rows"], [{"name": "SUPORTE GRC", "count": 1}])
+        self.assertNotContains(response, "DES-AVULSO")
+
+    def test_period_filters_by_closing_date(self):
+        self.client.force_login(self.manager)
+        today = timezone.localdate()
+        inside = self.client.get(self.url, {"date_from": today.isoformat(), "date_to": today.isoformat()})
+        self.assertEqual(inside.context["report"]["total"], 1)
+        before = self.client.get(self.url, {"date_to": (today - timedelta(days=1)).isoformat()})
+        self.assertEqual(before.context["report"]["total"], 0)
+
+    def test_common_user_is_blocked_and_csv_is_admin_only(self):
+        self.client.force_login(self.common)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.client.force_login(self.manager)
+        self.assertEqual(self.client.get(self.csv_url).status_code, 403)
+        self.assertNotContains(self.client.get(self.url), self.csv_url)
+
+    def test_csv_has_only_batch_closed_tickets(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(self.csv_url)
+        body = response.content.decode("utf-8-sig")
+        self.assertIn("Duração da queda", body)
+        self.assertIn("DES-LOTE", body)
+        self.assertNotIn("DES-AVULSO", body)

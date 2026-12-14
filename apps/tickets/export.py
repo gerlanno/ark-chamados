@@ -93,3 +93,44 @@ def build_tickets_csv_response(
         writer.writerow([sanitize_csv_cell(col.getter(ticket)) for col in chosen])
 
     return response
+
+
+def build_bulk_closed_csv_response(rows: list[dict]) -> HttpResponse:
+    """CSV do analítico "Encerrados em lote" (mesmo recorte da tela, colunas fixas)."""
+    now_str = timezone.localtime().strftime("%d%m%Y-%H%M")
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="ark-encerrados-em-lote-{now_str}.csv"'
+    response.write("\ufeff")
+    writer = csv.writer(response, delimiter=";", quoting=csv.QUOTE_MINIMAL)
+    writer.writerow(
+        [
+            "Protocolo",
+            "Código Cliente",
+            "Designador",
+            "Departamento Solucionador",
+            "Classificação de Encerramento",
+            "Data/Hora do Contato",
+            "Data de Normalização",
+            "Duração da queda",
+            "Data de Encerramento",
+            "Tempo até encerrar",
+            "Encerrado por",
+        ]
+    )
+    for row in rows:
+        t = row["ticket"]
+        values = [
+            t.protocol,
+            t.client_code,
+            t.designator,
+            t.solver_department.name,
+            row["closure"],
+            _fmt_dt(t.contact_at),
+            _fmt_dt(t.normalization_at),
+            row["outage"],
+            _fmt_dt(t.closed_at),
+            row["to_close"],
+            t.closed_by.name if t.closed_by else "",
+        ]
+        writer.writerow([sanitize_csv_cell(v) for v in values])
+    return response

@@ -18,8 +18,8 @@ from django.views.decorators.http import require_GET, require_POST
 
 from apps.accounts.models import User
 
-from .analytics import OPEN_AGE_OPTIONS, build_overview_analytics
-from .export import EXPORT_COLUMNS, build_tickets_csv_response
+from .analytics import OPEN_AGE_OPTIONS, build_bulk_closed_report, build_overview_analytics
+from .export import EXPORT_COLUMNS, build_bulk_closed_csv_response, build_tickets_csv_response
 from .filters import MULTI_VALUE_FILTER_KEYS, filter_tickets_queryset, get_kpi_counts, get_multi
 from .forms import CloseTicketForm, EditTicketDetailsForm, NewTicketForm
 from .models import (
@@ -808,6 +808,45 @@ def overview_view(request):
     }
     template = "tickets/partials/overview_content.html" if request.headers.get("HX-Request") else "tickets/overview.html"
     return _no_store(render(request, template, ctx))
+
+
+def _bulk_closed_report(params) -> tuple[dict, list[str]]:
+    dept_values = [v for v in get_multi(params, "department") if v.isdigit()]
+    report = build_bulk_closed_report(
+        department_ids=[int(v) for v in dept_values],
+        date_from=(params.get("date_from") or "").strip(),
+        date_to=(params.get("date_to") or "").strip(),
+    )
+    return report, dept_values
+
+
+@require_GET
+@login_required
+def bulk_closed_view(request):
+    """Analítico dos chamados encerrados em lote (mesmo acesso da Visão Geral)."""
+    if not request.user.can_view_overview:
+        raise PermissionDenied("Apenas gestores e administradores podem ver os encerrados em lote.")
+    report, dept_values = _bulk_closed_report(request.GET)
+    ctx = {
+        "report": report,
+        "department_choices": _department_choices(Department.objects.filter(is_active=True)),
+        "selected_dept_ids": dept_values,
+        "period_presets": _period_presets(report["date_from"], report["date_to"]),
+        "query_string": request.GET.urlencode(),
+        "active_nav": "bulk_closed",
+    }
+    partial = "tickets/partials/bulk_closed_content.html"
+    template = partial if request.headers.get("HX-Request") else "tickets/bulk_closed.html"
+    return _no_store(render(request, template, ctx))
+
+
+@require_GET
+@login_required
+def bulk_closed_csv_view(request):
+    if not request.user.is_admin:
+        raise PermissionDenied("Apenas administradores podem exportar chamados.")
+    report, _ = _bulk_closed_report(request.GET)
+    return build_bulk_closed_csv_response(report["rows"])
 
 
 DEFAULT_BULK_CLOSURE = "NORMALIZADO SEM INTERVENCAO"
