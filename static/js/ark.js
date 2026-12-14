@@ -7,6 +7,7 @@
     'detailModalContainer',
     'usersModalContainer',
     'exportModalContainer',
+    'bulkCloseModalContainer',
     'passwordModalContainer',
   ];
   // Selects trocados via OOB a cada atualização: se um deles estiver em foco (lista aberta),
@@ -734,6 +735,15 @@
         return;
       }
 
+      const bulkMark = e.target.closest('[data-bulk-mark]');
+      if (bulkMark) {
+        const checked = bulkMark.dataset.bulkMark === 'all';
+        document.querySelectorAll('#bulkCloseForm input[name="ticket_id"]').forEach((cb) => {
+          cb.checked = checked;
+        });
+        return;
+      }
+
       const closeTarget = e.target.closest('[data-close-modal]');
       if (closeTarget) {
         closeModalContainer(closeTarget.getAttribute('data-close-modal'));
@@ -962,6 +972,23 @@
           return;
         }
 
+        if (form.id === 'bulkCloseForm') {
+          e.preventDefault();
+          e.stopPropagation();
+          const total = form.querySelectorAll('input[name="ticket_id"]:checked').length;
+          const errorEl = form.querySelector('#bulkCloseError');
+          if (errorEl) errorEl.classList.toggle('hidden', total > 0);
+          if (!total) return;
+          openConfirmModal({
+            title: 'Confirmar encerramento em lote',
+            message: `Encerrar ${total} chamado(s) do Zabbix? O encerramento é definitivo.`,
+            onConfirm: () => {
+              htmx.trigger(form, 'confirmedSubmit');
+            },
+          });
+          return;
+        }
+
         if (form.id === 'deleteTicketForm') {
           e.preventDefault();
           e.stopPropagation();
@@ -1052,6 +1079,7 @@
 
       closeModalContainer('passwordModalContainer');
       closeModalContainer('exportModalContainer');
+      closeModalContainer('bulkCloseModalContainer');
       closeModalContainer('usersModalContainer');
       closeModalContainer('newTicketModalContainer');
       closeModalContainer('detailModalContainer');

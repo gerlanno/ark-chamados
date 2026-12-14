@@ -36,6 +36,7 @@ from .services import (
     TicketRuleError,
     add_ticket_note,
     assign_ticket_to_user,
+    bulk_close_zabbix_tickets,
     change_ticket_status,
     close_ticket,
     create_ticket,
@@ -46,6 +47,7 @@ from .services import (
     unassign_ticket,
     update_bdesk_ticket,
     update_ticket_details,
+    zabbix_normalized_open_tickets,
 )
 from .zabbix import RESULT_CREATED, ZabbixPayloadError, handle_zabbix_event
 
@@ -806,6 +808,47 @@ def overview_view(request):
     }
     template = "tickets/partials/overview_content.html" if request.headers.get("HX-Request") else "tickets/overview.html"
     return _no_store(render(request, template, ctx))
+
+
+DEFAULT_BULK_CLOSURE = "NORMALIZADO SEM INTERVENCAO"
+
+
+def _bulk_close_context(user: User, **extra) -> dict:
+    tickets = list(zabbix_normalized_open_tickets())
+    departments = []
+    for dept in sorted({t.solver_department for t in tickets}, key=lambda d: d.name):
+        options = list(ClosureClassification.objects.filter(department=dept, is_active=True))
+        default_id = next((c.id for c in options if c.name.upper() == DEFAULT_BULK_CLOSURE), None)
+        departments.append({"department": dept, "options": options, "default_id": default_id})
+    return {"tickets": tickets, "departments": departments, "current_user_id": user.id, **extra}
+
+
+@login_required
+def zabbix_bulk_close_view(request):
+    """Modal de encerramento em lote dos chamados normalizados do Zabbix (somente Admin)."""
+    if not request.user.is_admin:
+        raise PermissionDenied("Apenas administradores podem encerrar chamados em lote.")
+    template = "tickets/partials/zabbix_bulk_close_modal.html"
+    if request.method != "POST":
+        return _no_store(render(request, template, _bulk_close_context(request.user)))
+
+    ticket_ids = [int(v) for v in request.POST.getlist("ticket_id") if v.isdigit()]
+    chosen = {
+        int(key.removeprefix("closure_")): int(value)
+        for key, value in request.POST.items()
+        if key.startswith("closure_") and key.removeprefix("closure_").isdigit() and value.isdigit()
+    }
+    by_id = ClosureClassification.objects.in_bulk(chosen.values())
+    closed, skipped = bulk_close_zabbix_tickets(
+        actor=request.user,
+        ticket_ids=ticket_ids,
+        classifications={dept_id: by_id.get(cid) for dept_id, cid in chosen.items()},
+    )
+    ctx = _bulk_close_context(request.user, closed=closed, skipped=skipped, submitted=True)
+    response = _no_store(render(request, template, ctx))
+    if closed:
+        response["HX-Trigger-After-Settle"] = json.dumps({"arkTicketsChanged": True})
+    return response
 
 
 @require_GET

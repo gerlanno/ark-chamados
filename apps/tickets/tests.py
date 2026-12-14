@@ -2463,3 +2463,92 @@ class ZerarChamadosCommandTests(TestCase):
         backup.assert_called_once()
         self.assertEqual(backup.call_args.args[0], "backup_sqlite")
         self.assertEqual(Ticket.objects.count(), 0)
+
+
+class ZabbixBulkCloseTests(TestCase):
+    """Encerramento em lote: só Admin, só chamados do Zabbix já normalizados, com auditoria."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(email="adm.lote@ark.com", name="Admin Lote", password="admin123")
+        self.other = User.objects.create_user(email="outro.lote@ark.com", name="Outro Lote", password="user123")
+        self.dept = Department.objects.get(name="SUPORTE GRC")
+        self.closure = ClosureClassification.objects.filter(department=self.dept, name="NORMALIZADO SEM INTERVENCAO").get()
+        self.resolved_at = timezone.now() - timedelta(hours=1)
+        self.normalized = self._create(self.resolved_at)
+        self.down = self._create(None)
+        self.manual = self._create(self.resolved_at, source=Ticket.Source.MANUAL)
+        self.url = reverse("tickets:zabbix_bulk_close")
+
+    def _create(self, resolved_at, source=Ticket.Source.ZABBIX):
+        ticket = create_ticket(
+            actor=self.other,
+            client_code="CLI-L",
+            designator="DES-L",
+            bdesk_ticket="",
+            contact_email="l@cliente.com",
+            contact_info="Contato",
+            solver_department=self.dept,
+            classification=get_allowed_opening_classifications(self.dept)[0],
+            priority=Ticket.Priority.MEDIUM,
+            subject="Lote",
+            description="Teste.",
+        )
+        Ticket.objects.filter(pk=ticket.pk).update(source=source, monitoring_resolved_at=resolved_at)
+        ticket.refresh_from_db()
+        return ticket
+
+    def _post(self, *tickets, closure=True):
+        data = {"ticket_id": [t.id for t in tickets]}
+        if closure:
+            data[f"closure_{self.dept.id}"] = self.closure.id
+        return self.client.post(self.url, data)
+
+    def test_modal_lists_only_normalized_zabbix_tickets(self):
+        self.client.force_login(self.admin)
+        response = self.client.get(self.url)
+        self.assertEqual([t.pk for t in response.context["tickets"]], [self.normalized.pk])
+        self.assertContains(response, self.normalized.protocol)
+        self.assertNotContains(response, self.down.protocol)
+
+    def test_closes_with_monitoring_date_assigning_and_logging(self):
+        self.client.force_login(self.admin)
+        response = self._post(self.normalized, self.down, self.manual)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("arkTicketsChanged", response["HX-Trigger-After-Settle"])
+        self.normalized.refresh_from_db()
+        self.assertTrue(self.normalized.is_closed)
+        self.assertEqual(self.normalized.normalization_at, self.resolved_at)
+        self.assertEqual(self.normalized.closure_classification, self.closure)
+        self.assertEqual(self.normalized.assignee, self.admin)
+        event = self.normalized.events.get(event_type=TicketEvent.EventType.CLOSED)
+        self.assertTrue(event.message.endswith("Encerramento em lote."))
+        self.assertTrue(self.normalized.events.filter(event_type=TicketEvent.EventType.ASSIGNMENT).exists())
+        for untouched in (self.down, self.manual):
+            untouched.refresh_from_db()
+            self.assertFalse(untouched.is_closed)
+            self.assertIsNone(untouched.assignee_id)
+
+    def test_keeps_assignee_of_ticket_assigned_to_someone_else(self):
+        assign_ticket_to_user(ticket=self.normalized, actor=self.other)
+        self.client.force_login(self.admin)
+        response = self.client.get(self.url)
+        self.assertNotRegex(response.content.decode(), rf'value="{self.normalized.id}"[^>]*checked')
+        self._post(self.normalized)
+        self.normalized.refresh_from_db()
+        self.assertEqual(self.normalized.assignee, self.other)
+        self.assertEqual(self.normalized.closed_by, self.admin)
+
+    def test_missing_classification_closes_nothing_and_keeps_unassigned(self):
+        self.client.force_login(self.admin)
+        response = self._post(self.normalized, closure=False)
+        self.assertContains(response, "Selecione uma Classificação de encerramento válida.")
+        self.normalized.refresh_from_db()
+        self.assertFalse(self.normalized.is_closed)
+        self.assertIsNone(self.normalized.assignee_id)
+
+    def test_only_admin(self):
+        self.client.force_login(self.other)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self._post(self.normalized).status_code, 403)
+        self.normalized.refresh_from_db()
+        self.assertFalse(self.normalized.is_closed)

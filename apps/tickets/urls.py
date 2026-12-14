@@ -11,6 +11,7 @@ urlpatterns = [
     path("tickets/new/modal/", views.new_ticket_modal_view, name="new_ticket_modal"),
     path("tickets/create/", views.ticket_create_view, name="ticket_create"),
     path("visao-geral/", views.overview_view, name="overview"),
+    path("tickets/zabbix/encerrar-lote/", views.zabbix_bulk_close_view, name="zabbix_bulk_close"),
     path("tickets/export/modal/", views.export_csv_modal_view, name="export_csv_modal"),
     path("tickets/export/csv/", views.export_csv_view, name="export_csv"),
     path("tickets/<int:ticket_id>/", views.ticket_detail_view, name="ticket_detail"),

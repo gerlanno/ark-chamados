@@ -604,6 +604,7 @@ def close_ticket(
     actor: User,
     normalization_at,
     closure_classification: ClosureClassification,
+    in_batch: bool = False,
 ) -> Ticket:
     """Encerra permanentemente o chamado exigindo responsável, data de normalização e classificação válida."""
     ticket = Ticket.objects.select_related("solver_department", "assignee").get(pk=ticket.pk)
@@ -658,15 +659,71 @@ def close_ticket(
             f'status final: "{Ticket.Status.DONE}", '
             f'data de normalização: "{norm_str}", '
             f'classificação de encerramento: "{closure_classification.name}").'
+            + (" Encerramento em lote." if in_batch else "")
         ),
         metadata={
             "previous_status": previous_status,
             "final_status": Ticket.Status.DONE,
             "normalization_at": norm_str,
             "closure_classification": closure_classification.name,
+            **({"in_batch": True} if in_batch else {}),
         },
     )
     return ticket
+
+
+def zabbix_normalized_open_tickets():
+    """Chamados do Zabbix ainda abertos que o monitoramento já informou como normalizados."""
+    return (
+        Ticket.objects.filter(
+            is_deleted=False,
+            is_closed=False,
+            source=Ticket.Source.ZABBIX,
+            monitoring_resolved_at__isnull=False,
+        )
+        .select_related("solver_department", "assignee")
+        .order_by("monitoring_resolved_at", "id")
+    )
+
+
+def bulk_close_zabbix_tickets(
+    *,
+    actor: User,
+    ticket_ids: list[int],
+    classifications: dict[int, ClosureClassification],
+) -> tuple[list[Ticket], list[str]]:
+    """Encerra em lote chamados normalizados do Zabbix (somente Admin).
+
+    A data de normalização é a informada pelo monitoramento; a classificação é escolhida por
+    departamento. Chamado sem responsável é atribuído a quem encerra. Cada chamado é uma
+    transação: o que falhar não desfaz os outros e volta na lista de avisos.
+    """
+    if not actor.is_admin:
+        raise TicketPermissionError("Apenas administradores podem encerrar chamados em lote.")
+
+    closed: list[Ticket] = []
+    skipped: list[str] = []
+    for ticket_id in dict.fromkeys(ticket_ids):
+        try:
+            with transaction.atomic():
+                ticket = zabbix_normalized_open_tickets().filter(pk=ticket_id).first()
+                if ticket is None:
+                    skipped.append(f"Chamado {ticket_id}: não está mais aberto e normalizado.")
+                    continue
+                if ticket.assignee_id is None:
+                    ticket = assign_ticket_to_user(ticket=ticket, actor=actor)
+                closed.append(
+                    close_ticket(
+                        ticket=ticket,
+                        actor=actor,
+                        normalization_at=ticket.monitoring_resolved_at,
+                        closure_classification=classifications.get(ticket.solver_department_id),
+                        in_batch=True,
+                    )
+                )
+        except TicketRuleError as exc:
+            skipped.append(f"{ticket.protocol}: {exc}")
+    return closed, skipped
 
 
 @transaction.atomic

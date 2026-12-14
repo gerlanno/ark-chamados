@@ -1,6 +1,6 @@
 # Handoff — ARK Chamados (atualizado em 04/12/2026)
 
-Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy conhecido: commit `ca9e228` (04/12/2026), com o catálogo importado; `1db1a75` (ordem alfabética dos departamentos) enviado para o deploy. Suíte: 132 testes.
+Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/main`. Último deploy conhecido: commit `ca9e228` (04/12/2026), com o catálogo importado; `1db1a75` (ordem alfabética dos departamentos) enviado para o deploy. Suíte: 137 testes.
 
 ## O que foi entregue
 
@@ -56,6 +56,12 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 - **Desatribuir**: o responsável pode sair do chamado (botão "Atribuir a mim" vira "Desatribuir", com confirmação). O chamado volta para "Não atribuído", o status é mantido e a auditoria registra o evento de atribuição (`metadata.unassigned`). Só o próprio responsável desatribui; nem o Admin tira outra pessoa (`unassign_ticket` em `apps/tickets/services.py`).
 - **Estáticos com hash no nome** em produção (`CompressedManifestStaticFilesStorage`): depois de cada deploy o navegador busca o CSS/JS novo, sem Ctrl+F5. Referencie sempre com `{% static %}`.
 
+### Encerramento em lote do Zabbix (14/12/2026)
+
+- Menu **Encerrar normalizados** (só Admin): `bulk_close_zabbix_tickets` em `apps/tickets/services.py`, tela em `partials/zabbix_bulk_close_modal.html`, rota `tickets/zabbix/encerrar-lote/`.
+- Só chamados de origem Zabbix, abertos e com `monitoring_resolved_at`. Cada chamado é uma transação; o evento de encerramento registra "Encerramento em lote".
+- Spec: `docs/superpowers/specs/2026-12-14-encerramento-em-lote-zabbix-design.md`.
+
 ### 7. Catálogo: 11 departamentos que faltavam
 
 - Conferência da planilha "Ajustes ARK Chamados" (04/12/2026): os 58 departamentos da aba Departamentos estão cadastrados; 11 só apareciam na aba de status (COMPRAS, ENGENHARIA - PLANEJAMENTO, EQUIPE CAMPO - VISTORIA, FORNECEDOR, JURIDICO, NOC - TELEFONIA REPARO, NOC - TELEFONIA SERVICOS, PROJETOS, REDE EXTERNA, REDE EXTERNA - PLANEJAMENTO, SUPRIMENTOS).
@@ -79,6 +85,6 @@ Estado do projeto: `main` em produção no Coolify, sincronizada com `origin/mai
 ## Como retomar
 
 1. Ler `CLAUDE.md` (regras e comandos) e este arquivo.
-2. `.\.venv\Scripts\python.exe manage.py test` deve passar (132 testes).
+2. `.\.venv\Scripts\python.exe manage.py test` deve passar (137 testes).
 3. Mudanças no Zabbix: sempre rodar o script sem `--apply` primeiro e conferir a simulação.
 4. Deploy com migração: o usuário faz backup do SQLite antes (`manage.py backup_sqlite`).
