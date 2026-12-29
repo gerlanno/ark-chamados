@@ -136,6 +136,31 @@ class ProtocolSequence(models.Model):
         return f"{self.date_key}-{self.last_number:05d}"
 
 
+class TicketOpeningSetting(models.Model):
+    """Chave única (pk=1): bloqueada, nenhum chamado novo é aberto (tela, serviço, Zabbix e admin).
+
+    Sem registro, a abertura está liberada. Só o Admin altera, pelo menu da barra lateral.
+    """
+
+    is_blocked = models.BooleanField("Abertura bloqueada", default=False)
+    changed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name="Alterado por",
+    )
+    changed_at = models.DateTimeField("Alterado em", null=True, blank=True)
+
+    class Meta:
+        verbose_name = "Bloqueio de abertura de chamados"
+        verbose_name_plural = "Bloqueio de abertura de chamados"
+
+    def __str__(self) -> str:
+        return "Abertura bloqueada" if self.is_blocked else "Abertura liberada"
+
+
 class Ticket(models.Model):
     """Chamado principal com auditoria imutável, soft-delete por Admin e bloqueio após encerramento."""
 

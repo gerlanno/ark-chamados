@@ -8,6 +8,7 @@
     'usersModalContainer',
     'exportModalContainer',
     'bulkCloseModalContainer',
+    'ticketOpeningModalContainer',
     'passwordModalContainer',
   ];
   // Selects trocados via OOB a cada atualização: se um deles estiver em foco (lista aberta),
@@ -989,6 +990,22 @@
           return;
         }
 
+        if (form.id === 'ticketOpeningForm') {
+          e.preventDefault();
+          e.stopPropagation();
+          const blocking = form.dataset.action === 'block';
+          openConfirmModal({
+            title: blocking ? 'Bloquear a abertura de chamados' : 'Liberar a abertura de chamados',
+            message: blocking
+              ? 'Bloquear a abertura? Ninguém conseguirá abrir chamado novo, nem pela tela nem pelo Zabbix. Os chamados existentes continuam como estão.'
+              : 'Liberar a abertura? Os usuários voltam a abrir chamados e o Zabbix volta a abrir chamado nos problemas.',
+            onConfirm: () => {
+              htmx.trigger(form, 'confirmedSubmit');
+            },
+          });
+          return;
+        }
+
         if (form.id === 'deleteTicketForm') {
           e.preventDefault();
           e.stopPropagation();
@@ -1080,6 +1097,7 @@
       closeModalContainer('passwordModalContainer');
       closeModalContainer('exportModalContainer');
       closeModalContainer('bulkCloseModalContainer');
+      closeModalContainer('ticketOpeningModalContainer');
       closeModalContainer('usersModalContainer');
       closeModalContainer('newTicketModalContainer');
       closeModalContainer('detailModalContainer');

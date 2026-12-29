@@ -1,5 +1,6 @@
 from django.contrib import admin
 
+from .services import is_ticket_opening_blocked
 from .models import (
     ClosureClassification,
     Department,
@@ -9,6 +10,7 @@ from .models import (
     Ticket,
     TicketAttachment,
     TicketEvent,
+    TicketOpeningSetting,
 )
 
 
@@ -70,6 +72,9 @@ class TicketAdmin(admin.ModelAdmin):
     search_fields = ("protocol", "bdesk_ticket", "client_code", "designator", "subject")
     readonly_fields = ("protocol", "created_at", "updated_at", "closed_at", "deleted_at")
 
+    def has_add_permission(self, request):
+        return not is_ticket_opening_blocked()
+
     def has_delete_permission(self, request, obj=None):
         return False
 
@@ -89,6 +94,18 @@ class TicketEventAdmin(admin.ModelAdmin):
 class TicketAttachmentAdmin(admin.ModelAdmin):
     list_display = ("original_name", "event", "content_type", "size_bytes", "uploaded_by", "created_at")
     readonly_fields = ("event", "file", "original_name", "content_type", "size_bytes", "uploaded_by", "created_at")
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(TicketOpeningSetting)
+class TicketOpeningSettingAdmin(admin.ModelAdmin):
+    list_display = ("__str__", "changed_by", "changed_at")
+    readonly_fields = ("is_blocked", "changed_by", "changed_at")
+
+    def has_add_permission(self, request):
+        return False
 
     def has_delete_permission(self, request, obj=None):
         return False

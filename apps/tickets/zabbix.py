@@ -15,7 +15,7 @@ from django.utils import timezone
 from apps.accounts.models import User
 
 from .models import Department, Ticket, TicketEvent
-from .services import add_system_note, create_ticket
+from .services import add_system_note, create_ticket, is_ticket_opening_blocked
 
 ZABBIX_USER_EMAIL = "zabbix@ark.local"
 ZABBIX_DEPARTMENT_NAME = "SUPORTE GRC"
@@ -144,6 +144,8 @@ def _handle_problem(data: dict, payload: dict) -> ZabbixResult:
     existing = _find_event_ticket(event_id)
     if existing:
         return ZabbixResult(RESULT_DUPLICATE, existing)
+    if is_ticket_opening_blocked():
+        return ZabbixResult(RESULT_IGNORED, reason="abertura de chamados bloqueada")
 
     event_at = parse_zabbix_datetime(data.get("event_date", ""), data.get("event_time", ""))
     now = timezone.now()

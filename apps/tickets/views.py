@@ -29,6 +29,7 @@ from .models import (
     Ticket,
     TicketAttachment,
     TicketEvent,
+    TicketOpeningSetting,
 )
 from .services import (
     MAX_NOTE_FILES,
@@ -42,6 +43,9 @@ from .services import (
     create_ticket,
     get_allowed_opening_classifications,
     get_allowed_statuses_for_department,
+    TICKET_OPENING_BLOCKED_MESSAGE,
+    is_ticket_opening_blocked,
+    set_ticket_opening_blocked,
     soft_delete_ticket,
     transfer_ticket_department,
     unassign_ticket,
@@ -362,9 +366,19 @@ def opening_classifications_partial(request):
     )
 
 
+def _opening_blocked_modal(request):
+    """Aviso no lugar do formulário de novo chamado enquanto a abertura está bloqueada."""
+    response = render(request, "tickets/partials/new_ticket_blocked_modal.html", {"message": TICKET_OPENING_BLOCKED_MESSAGE})
+    response["HX-Retarget"] = "#newTicketModalContainer"
+    response["HX-Reswap"] = "innerHTML"
+    return _no_store(response)
+
+
 @require_GET
 @login_required
 def new_ticket_modal_view(request):
+    if is_ticket_opening_blocked():
+        return _opening_blocked_modal(request)
     form = NewTicketForm()
     now_local = timezone.localtime().strftime("%Y-%m-%dT%H:%M")
     return _no_store(
@@ -386,6 +400,8 @@ def new_ticket_modal_view(request):
 @require_POST
 @login_required
 def ticket_create_view(request):
+    if is_ticket_opening_blocked():
+        return _opening_blocked_modal(request)
     form = NewTicketForm(request.POST)
     if not form.is_valid():
         dept_id = (request.POST.get("solver_department") or "").strip()
@@ -412,20 +428,24 @@ def ticket_create_view(request):
         return _no_store(response)
 
     cleaned = form.cleaned_data
-    ticket = create_ticket(
-        actor=request.user,
-        client_code=cleaned["client_code"],
-        designator=cleaned["designator"],
-        bdesk_ticket=cleaned["bdesk_ticket"],
-        contact_email=cleaned["contact_email"],
-        contact_info=cleaned["contact_info"],
-        solver_department=cleaned["solver_department"],
-        classification=cleaned["classification"],
-        priority=cleaned["priority"],
-        subject=cleaned["subject"],
-        description=cleaned["description"],
-        contact_at=cleaned["contact_at"],
-    )
+    try:
+        ticket = create_ticket(
+            actor=request.user,
+            client_code=cleaned["client_code"],
+            designator=cleaned["designator"],
+            bdesk_ticket=cleaned["bdesk_ticket"],
+            contact_email=cleaned["contact_email"],
+            contact_info=cleaned["contact_info"],
+            solver_department=cleaned["solver_department"],
+            classification=cleaned["classification"],
+            priority=cleaned["priority"],
+            subject=cleaned["subject"],
+            description=cleaned["description"],
+            contact_at=cleaned["contact_at"],
+        )
+    except TicketRuleError:
+        # Bloqueio ligado entre abrir o formulário e enviar: nada é criado.
+        return _opening_blocked_modal(request)
 
     return _render_detail_response(
         request,
@@ -847,6 +867,24 @@ def bulk_closed_csv_view(request):
         raise PermissionDenied("Apenas administradores podem exportar chamados.")
     report, _ = _bulk_closed_report(request.GET)
     return build_bulk_closed_csv_response(report["rows"])
+
+
+@login_required
+def ticket_opening_view(request):
+    """Menu do Admin: bloqueia ou libera a abertura de chamados (ARK só para consulta)."""
+    if not request.user.is_admin:
+        raise PermissionDenied("Apenas administradores podem alterar o bloqueio de abertura.")
+    if request.method == "POST":
+        set_ticket_opening_blocked(actor=request.user, blocked=request.POST.get("action") == "block")
+        response = _no_store(render(request, "tickets/partials/ticket_opening_modal.html", _opening_context()))
+        # Recarrega a página: botão "Novo chamado" e aviso mudam em todas as telas.
+        response["HX-Refresh"] = "true"
+        return response
+    return _no_store(render(request, "tickets/partials/ticket_opening_modal.html", _opening_context()))
+
+
+def _opening_context() -> dict:
+    return {"setting": TicketOpeningSetting.objects.filter(pk=1).select_related("changed_by").first()}
 
 
 DEFAULT_BULK_CLOSURE = "NORMALIZADO SEM INTERVENCAO"

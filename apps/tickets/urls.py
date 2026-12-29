@@ -13,6 +13,7 @@ urlpatterns = [
     path("visao-geral/", views.overview_view, name="overview"),
     path("encerrados-em-lote/", views.bulk_closed_view, name="bulk_closed"),
     path("encerrados-em-lote/csv/", views.bulk_closed_csv_view, name="bulk_closed_csv"),
+    path("tickets/abertura/", views.ticket_opening_view, name="ticket_opening"),
     path("tickets/zabbix/encerrar-lote/", views.zabbix_bulk_close_view, name="zabbix_bulk_close"),
     path("tickets/export/modal/", views.export_csv_modal_view, name="export_csv_modal"),
     path("tickets/export/csv/", views.export_csv_view, name="export_csv"),

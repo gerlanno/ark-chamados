@@ -1,3 +1,4 @@
+import logging
 import mimetypes
 from datetime import datetime, timedelta
 from io import BytesIO
@@ -21,7 +22,10 @@ from .models import (
     Ticket,
     TicketAttachment,
     TicketEvent,
+    TicketOpeningSetting,
 )
+
+logger = logging.getLogger(__name__)
 
 PROTOCOL_PREFIX = "ARK-"
 # Tolerância para diferença de relógio entre a estação do atendente e o servidor.
@@ -121,6 +125,28 @@ def generate_next_protocol() -> str:
         return f"{PROTOCOL_PREFIX}{date_key}-{seq.last_number:05d}"
 
 
+TICKET_OPENING_BLOCKED_MESSAGE = (
+    "A abertura de chamados está bloqueada: o ARK está disponível apenas para consulta."
+)
+
+
+def is_ticket_opening_blocked() -> bool:
+    return TicketOpeningSetting.objects.filter(pk=1, is_blocked=True).exists()
+
+
+def set_ticket_opening_blocked(*, actor: User, blocked: bool) -> TicketOpeningSetting:
+    """Bloqueia ou libera a abertura de chamados (somente Admin); guarda quem e quando."""
+    if not actor.is_admin:
+        raise TicketPermissionError("Apenas administradores podem alterar o bloqueio de abertura.")
+    setting, _ = TicketOpeningSetting.objects.get_or_create(pk=1)
+    setting.is_blocked = blocked
+    setting.changed_by = actor
+    setting.changed_at = timezone.now()
+    setting.save()
+    logger.info("Abertura de chamados %s por %s.", "bloqueada" if blocked else "liberada", actor.email)
+    return setting
+
+
 @transaction.atomic
 def create_ticket(
     *,
@@ -142,6 +168,8 @@ def create_ticket(
     ``contact_at`` é a hora real do contato do cliente (padrão: agora). Na contingência o
     registro pode acontecer depois do contato; ``created_at`` segue sendo a hora do registro.
     """
+    if is_ticket_opening_blocked():
+        raise TicketRuleError(TICKET_OPENING_BLOCKED_MESSAGE)
     contact_at = validate_contact_at(contact_at or timezone.now())
     protocol = generate_next_protocol()
     clean_bdesk = (bdesk_ticket or "").strip()

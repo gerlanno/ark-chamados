@@ -30,6 +30,7 @@ from .models import (
     Ticket,
     TicketAttachment,
     TicketEvent,
+    TicketOpeningSetting,
 )
 from .services import (
     TicketPermissionError,
@@ -43,6 +44,8 @@ from .services import (
     create_ticket,
     get_allowed_opening_classifications,
     get_allowed_statuses_for_department,
+    is_ticket_opening_blocked,
+    set_ticket_opening_blocked,
     soft_delete_ticket,
     transfer_ticket_department,
     unassign_ticket,
@@ -2633,3 +2636,106 @@ class BulkClosedReportTests(TestCase):
         self.assertIn("Duração da queda", body)
         self.assertIn("DES-LOTE", body)
         self.assertNotIn("DES-AVULSO", body)
+
+
+class TicketOpeningBlockTests(TestCase):
+    """ARK só para consulta: o Admin bloqueia a abertura e nada abre chamado (tela, serviço, Zabbix, admin)."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(email="adm.abre@ark.com", name="Admin Abre", password="admin123")
+        self.common = User.objects.create_user(email="comum.abre@ark.com", name="Comum Abre", password="user123")
+        self.dept = Department.objects.get(name="SUPORTE GRC")
+        self.url = reverse("tickets:ticket_opening")
+
+    def _ticket_kwargs(self):
+        return dict(
+            actor=self.common,
+            client_code="CLI-A",
+            designator="DES-A",
+            bdesk_ticket="",
+            contact_email="a@cliente.com",
+            contact_info="Contato",
+            solver_department=self.dept,
+            classification=get_allowed_opening_classifications(self.dept)[0],
+            priority=Ticket.Priority.MEDIUM,
+            subject="Abertura",
+            description="Teste.",
+        )
+
+    def _block(self, blocked=True):
+        set_ticket_opening_blocked(actor=self.admin, blocked=blocked)
+
+    def _zabbix(self, **overrides):
+        payload = {"event_id": "8801", "event_value": "1", "event_name": "FALHA", "event_nseverity": "4"}
+        payload.update(overrides)
+        return handle_zabbix_event(payload)
+
+    def test_open_by_default_and_only_admin_toggles(self):
+        self.assertFalse(is_ticket_opening_blocked())
+        self.client.force_login(self.common)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.assertEqual(self.client.post(self.url, {"action": "block"}).status_code, 403)
+        self.assertFalse(is_ticket_opening_blocked())
+        with self.assertRaises(TicketPermissionError):
+            set_ticket_opening_blocked(actor=self.common, blocked=True)
+
+    def test_admin_blocks_and_releases_recording_who_and_when(self):
+        self.client.force_login(self.admin)
+        response = self.client.post(self.url, {"action": "block"})
+        self.assertEqual(response["HX-Refresh"], "true")
+        setting = TicketOpeningSetting.objects.get(pk=1)
+        self.assertTrue(setting.is_blocked)
+        self.assertEqual(setting.changed_by, self.admin)
+        self.assertIsNotNone(setting.changed_at)
+        self.assertContains(self.client.get(self.url), "Liberar abertura")
+        self.client.post(self.url, {"action": "unblock"})
+        self.assertFalse(is_ticket_opening_blocked())
+
+    def test_service_refuses_to_create_when_blocked(self):
+        self._block()
+        with self.assertRaises(TicketRuleError):
+            create_ticket(**self._ticket_kwargs())
+        self.assertEqual(Ticket.objects.count(), 0)
+        self._block(False)
+        create_ticket(**self._ticket_kwargs())
+        self.assertEqual(Ticket.objects.count(), 1)
+
+    def test_modal_and_create_view_show_the_block_and_create_nothing(self):
+        self._block()
+        self.client.force_login(self.common)
+        modal = self.client.get(reverse("tickets:new_ticket_modal"))
+        self.assertContains(modal, "apenas para consulta")
+        self.assertNotContains(modal, "newTicketForm")
+        created = self.client.post(reverse("tickets:ticket_create"), {"client_code": "X"}, HTTP_HX_REQUEST="true")
+        self.assertContains(created, "apenas para consulta")
+        self.assertEqual(created["HX-Retarget"], "#newTicketModalContainer")
+        self.assertEqual(Ticket.objects.count(), 0)
+
+    def test_screens_hide_new_ticket_buttons_and_show_banner(self):
+        self.client.force_login(self.common)
+        self.assertContains(self.client.get(reverse("tickets:dashboard")), "openNewTicketBtn")
+        self._block()
+        page = self.client.get(reverse("tickets:dashboard"))
+        self.assertContains(page, "readOnlyBanner")
+        self.assertNotContains(page, "openNewTicketBtn")
+        self.assertNotContains(page, "data-ark-new-ticket")
+        self.assertNotContains(self.client.get(reverse("tickets:ticket_list")), "data-ark-new-ticket")
+
+    def test_zabbix_problem_is_ignored_but_recovery_and_duplicates_still_work(self):
+        created = self._zabbix()
+        self.assertEqual(created.result, zabbix.RESULT_CREATED)
+        self._block()
+        ignored = self._zabbix(event_id="8802")
+        self.assertEqual(ignored.result, zabbix.RESULT_IGNORED)
+        self.assertEqual(ignored.reason, "abertura de chamados bloqueada")
+        self.assertEqual(Ticket.objects.count(), 1)
+        self.assertEqual(self._zabbix().result, zabbix.RESULT_DUPLICATE)
+        recovery = self._zabbix(event_value="0")
+        self.assertEqual(recovery.result, zabbix.RESULT_NOTE_ADDED)
+
+    def test_django_admin_cannot_add_tickets_while_blocked(self):
+        self.client.force_login(self.admin)
+        add_url = "/admin/tickets/ticket/add/"
+        self.assertEqual(self.client.get(add_url).status_code, 200)
+        self._block()
+        self.assertEqual(self.client.get(add_url).status_code, 403)

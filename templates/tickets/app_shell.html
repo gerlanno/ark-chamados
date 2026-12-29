@@ -36,6 +36,12 @@ preenchem page_heading, header_extra e main; active_nav marca o item do menu ("q
     </div>
 
     <div class="px-3 pb-3">
+      {% if opening_blocked %}
+      <div id="openingBlockedNote" class="flex w-full items-center gap-2.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2.5 text-sm font-semibold text-navy-300" title="A abertura de chamados está bloqueada: só consulta">
+        <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4" /></svg>
+        <span class="ark-sb-label">Abertura bloqueada</span>
+      </div>
+      {% else %}
       <button
         id="openNewTicketBtn"
         type="button"
@@ -52,6 +58,7 @@ preenchem page_heading, header_extra e main; active_nav marca o item do menu ("q
         <span class="ark-sb-label flex-1 text-left">Novo chamado</span>
         <kbd class="ark-sb-label rounded border border-white/25 bg-white/10 px-1.5 font-mono text-[11px] font-medium text-white/80">N</kbd>
       </button>
+      {% endif %}
     </div>
 
     <nav class="flex-1 space-y-0.5 overflow-y-auto px-3 py-2" aria-label="Navegação">
@@ -84,6 +91,21 @@ preenchem page_heading, header_extra e main; active_nav marca o item do menu ("q
       {% endif %}
 
       {% if request.user.is_admin %}
+      <button
+        id="openTicketOpeningBtn"
+        type="button"
+        hx-get="{% url 'tickets:ticket_opening' %}"
+        hx-target="#ticketOpeningModalContainer"
+        hx-swap="innerHTML"
+        class="ark-sb-item"
+        title="Bloquear ou liberar a abertura de chamados"
+      >
+        <svg class="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4" />
+        </svg>
+        <span class="ark-sb-label">Abertura: {% if opening_blocked %}bloqueada{% else %}liberada{% endif %}</span>
+      </button>
+
       <button
         id="openBulkCloseBtn"
         type="button"
@@ -220,6 +242,7 @@ preenchem page_heading, header_extra e main; active_nav marca o item do menu ("q
         <h1 class="truncate text-base font-semibold text-slate-900 sm:text-lg">{% block page_heading %}{% endblock %}</h1>
       </div>
 {% block header_extra %}{% endblock %}
+      {% if not opening_blocked %}
       <button
         type="button"
         data-ark-new-ticket
@@ -233,9 +256,15 @@ preenchem page_heading, header_extra e main; active_nav marca o item do menu ("q
         </svg>
         <span>Novo</span>
       </button>
+      {% endif %}
     </header>
 
     <main class="flex-1 space-y-4 px-4 py-4 sm:px-6 sm:py-5 2xl:px-8">
+{% if opening_blocked %}
+      <p id="readOnlyBanner" class="rounded-lg border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-medium text-amber-800" role="status">
+        O ARK está somente para consulta: a abertura de chamados está bloqueada.
+      </p>
+{% endif %}
 {% block main %}{% endblock %}
     </main>
   </div>
@@ -247,5 +276,6 @@ preenchem page_heading, header_extra e main; active_nav marca o item do menu ("q
 <div id="usersModalContainer"></div>
 <div id="exportModalContainer"></div>
 <div id="bulkCloseModalContainer"></div>
+<div id="ticketOpeningModalContainer"></div>
 <div id="passwordModalContainer"></div>
 {% endblock %}

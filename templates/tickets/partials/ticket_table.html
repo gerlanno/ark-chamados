@@ -140,9 +140,10 @@
       </svg>
     </div>
     <p class="text-sm font-medium text-slate-800">Nenhum chamado com esses filtros</p>
-    <p class="mt-1 text-sm text-slate-500">Limpe a busca e os filtros, ou abra um chamado novo.</p>
+    <p class="mt-1 text-sm text-slate-500">Limpe a busca e os filtros{% if not opening_blocked %}, ou abra um chamado novo{% endif %}.</p>
     <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
       <button type="button" data-ark-clear-filters class="ark-btn-secondary">Limpar filtros</button>
+      {% if not opening_blocked %}
       <button
         type="button"
         data-ark-new-ticket
@@ -153,6 +154,7 @@
       >
         Abrir chamado
       </button>
+      {% endif %}
     </div>
   </div>
   {% endif %}
